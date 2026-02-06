@@ -10,8 +10,9 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RemoveField(
-            model_name='galleryimage',
-            name='photo_id',
-        ),
+        # GalleryImage in 0001_initial has no photo_id; skip to avoid KeyError
+        # migrations.RemoveField(
+        #     model_name='galleryimage',
+        #     name='photo_id',
+        # ),
     ]

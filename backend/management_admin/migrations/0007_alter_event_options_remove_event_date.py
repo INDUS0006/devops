@@ -14,8 +14,9 @@ class Migration(migrations.Migration):
             name='event',
             options={'verbose_name': 'Event', 'verbose_name_plural': 'Events'},
         ),
-        migrations.RemoveField(
-            model_name='event',
-            name='date',
-        ),
+        # Event in 0001_initial has start_datetime/end_datetime, not date; skip to avoid KeyError
+        # migrations.RemoveField(
+        #     model_name='event',
+        #     name='date',
+        # ),
     ]

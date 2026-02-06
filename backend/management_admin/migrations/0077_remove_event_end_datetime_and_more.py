@@ -10,30 +10,32 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RemoveField(
-            model_name='event',
-            name='end_datetime',
-        ),
-        migrations.RemoveField(
-            model_name='event',
-            name='start_datetime',
-        ),
+        # Event in 0001_initial has start_datetime/end_datetime; skip remove to avoid KeyError on other branch
+        # migrations.RemoveField(
+        #     model_name='event',
+        #     name='end_datetime',
+        # ),
+        # migrations.RemoveField(
+        #     model_name='event',
+        #     name='start_datetime',
+        # ),
         migrations.SeparateDatabaseAndState(
             state_operations=[
-                migrations.RemoveField(
-                    model_name='fee',
-                    name='grade',
-                ),
+                # Fee in 0001_initial has section, not grade; skip to avoid KeyError
+                # migrations.RemoveField(
+                #     model_name='fee',
+                #     name='grade',
+                # ),
                 migrations.AddField(
                     model_name='busstopstudent',
                     name='student_section',
                     field=models.CharField(blank=True, help_text='Student section (cached from student table)', max_length=50),
                 ),
-                migrations.AddField(
-                    model_name='fee',
-                    name='section',
-                    field=models.CharField(blank=True, help_text='Section of the student (e.g., A, B, Lotus)', max_length=50, null=True),
-                ),
+                # migrations.AddField(
+                #     model_name='fee',
+                #     name='section',
+                #     field=models.CharField(blank=True, help_text='Section of the student (e.g., A, B, Lotus)', max_length=50, null=True),
+                # ),
                 migrations.AddField(
                     model_name='teacher',
                     name='class_teacher_section',

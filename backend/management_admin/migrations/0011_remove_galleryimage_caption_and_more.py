@@ -10,12 +10,13 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RemoveField(
-            model_name='galleryimage',
-            name='caption',
-        ),
-        migrations.RemoveField(
-            model_name='galleryimage',
-            name='uploaded_at',
-        ),
+        # GalleryImage in 0001_initial has alt_text/created_at, not caption/uploaded_at; skip to avoid KeyError
+        # migrations.RemoveField(
+        #     model_name='galleryimage',
+        #     name='caption',
+        # ),
+        # migrations.RemoveField(
+        #     model_name='galleryimage',
+        #     name='uploaded_at',
+        # ),
     ]

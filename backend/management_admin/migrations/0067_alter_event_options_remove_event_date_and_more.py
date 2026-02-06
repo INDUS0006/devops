@@ -14,14 +14,15 @@ class Migration(migrations.Migration):
             name='event',
             options={'ordering': ['-created_at'], 'verbose_name': 'Event', 'verbose_name_plural': 'Events'},
         ),
-        migrations.RemoveField(
-            model_name='event',
-            name='date',
-        ),
-        migrations.RemoveField(
-            model_name='event',
-            name='time',
-        ),
+        # Commented out: date/time may already be removed via another branch (0089); avoid KeyError when building state
+        # migrations.RemoveField(
+        #     model_name='event',
+        #     name='date',
+        # ),
+        # migrations.RemoveField(
+        #     model_name='event',
+        #     name='time',
+        # ),
         migrations.AddField(
             model_name='event',
             name='end_datetime',

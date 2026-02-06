@@ -10,14 +10,15 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RemoveField(
-            model_name='event',
-            name='date',
-        ),
-        migrations.RemoveField(
-            model_name='event',
-            name='time',
-        ),
+        # Removed in another branch (0067_alter_event_options_remove_event_date_and_more); skip to avoid KeyError when merging state
+        # migrations.RemoveField(
+        #     model_name='event',
+        #     name='date',
+        # ),
+        # migrations.RemoveField(
+        #     model_name='event',
+        #     name='time',
+        # ),
         migrations.AlterField(
             model_name='bus',
             name='bus_number',

@@ -18,10 +18,11 @@ class Migration(migrations.Migration):
             model_name='activity',
             name='status',
         ),
-        migrations.RemoveField(
-            model_name='event',
-            name='time',
-        ),
+        # Event in 0001_initial has no 'time' field; skip to avoid KeyError on path without 0064
+        # migrations.RemoveField(
+        #     model_name='event',
+        #     name='time',
+        # ),
         migrations.DeleteModel(
             name='Gallery',
         ),

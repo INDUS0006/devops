@@ -18,15 +18,16 @@ class Migration(migrations.Migration):
                     old_name='grade',
                     new_name='section',
                 ),
-                migrations.RemoveField(
-                    model_name='student',
-                    name='grade',
-                ),
-                migrations.AddField(
-                    model_name='student',
-                    name='section',
-                    field=models.CharField(blank=True, help_text='Section/Grade of the student', max_length=50, null=True),
-                ),
+                # Student in 0001_initial already has section, not grade; skip to avoid KeyError
+                # migrations.RemoveField(
+                #     model_name='student',
+                #     name='grade',
+                # ),
+                # migrations.AddField(
+                #     model_name='student',
+                #     name='section',
+                #     field=models.CharField(blank=True, help_text='Section/Grade of the student', max_length=50, null=True),
+                # ),
             ],
         ),
     ]
