@@ -7,6 +7,12 @@ import 'parent_login.dart';
 import 'splash_screen.dart';
 import 'src/api_host_stub.dart' if (dart.library.io) 'src/api_host_io.dart' as api_host;
 
+/// Placeholder for route names and builders used after login (populated by role-specific apps).
+class ManagementRoutePages {
+  ManagementRoutePages._();
+  static const Map<String, WidgetBuilder> routes = {};
+}
+
 void main() {
   // Use 10.0.2.2 on Android emulator so the app can reach the backend on the host
   Endpoints.baseUrl = 'http://${api_host.getApiHost()}:8000/api';

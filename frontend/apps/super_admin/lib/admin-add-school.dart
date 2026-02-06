@@ -52,6 +52,8 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
   final TextEditingController _establishedYearController = TextEditingController();
   final TextEditingController _licenseExpiryController = TextEditingController();
 
+  String _selectedStatus = 'active';
+
   // Dropdown Values
   void initState() {
     super.initState();
@@ -92,6 +94,7 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
   }
 
   // --- Design Colors (Exact matches from CSS) ---
+  final Color _gradStart = const Color(0xFF667eea);
   final Color _gradMid = const Color(0xFF764ba2);
   final Color _gradEnd = const Color(0xFFf093fb);
   final Color _bgColor = const Color(0xFFf8f9fa);

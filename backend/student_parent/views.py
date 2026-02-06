@@ -18,13 +18,13 @@ from .models import Parent, Notification, Fee, Communication, ChatMessage, ChatG
 from .serializers import (
     ParentSerializer, NotificationSerializer,
     FeeSerializer, CommunicationSerializer, ChatMessageSerializer, ChatGroupSerializer,
-    StudentProjectViewSerializer
+    StudentProjectViewSerializer, StudentGradeSerializer
 )
 from main_login.permissions import IsStudentParent, IsTeacher
 from rest_framework import permissions
 from main_login.mixins import SchoolFilterMixin
 from management_admin.models import Student, Teacher, Department, CampusFeature, NewAdmission, BusStopStudent, BusStopAttendance
-from management_admin.serializers import StudentSerializer, BusStopStudentSerializer
+from management_admin.serializers import StudentSerializer, BusStopStudentSerializer, StudyMaterialSerializer
 from datetime import timedelta, datetime
 from teacher.models import Exam, Timetable, Assignment, Grade, Attendance, StudyMaterial, Project, Task, Homework
 from teacher.serializers import ProjectSerializer, TaskSerializer, ClassStudentSerializer as TeacherClassStudentSerializer, HomeworkSerializer

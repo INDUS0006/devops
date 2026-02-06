@@ -18,10 +18,10 @@ from .models import (
     Examination_management, Fee, PaymentHistory, Bus, BusStop, BusStopStudent,
     Driver,
     Event, Award, AwardCertificate, CampusFeature, Activity, Gallery, GalleryImage,
-    PushNotificationLog,
+    PushNotificationLog, Curriculum, RTIDocument,
 )
 from super_admin.models import School
-from main_login.models import User, Role
+from main_login.models import User, Role, FinancialDetails
 from .serializers import (
     FileSerializer,
     DepartmentSerializer,
@@ -41,15 +41,9 @@ from .serializers import (
     GallerySerializer,
     GalleryImageSerializer,
     PushNotificationLogSerializer,
-)
-
-# Import Timetable model and serializer from teacher app
-from teacher.models import Timetable
-from teacher.serializers import TimetableSerializer
-from main_login.permissions import IsManagementAdmin, IsFinancial, IsReadOnly
     CurriculumSerializer,
     RTIDocumentSerializer,
-    StudyMaterialSerializer
+    StudyMaterialSerializer,
 )
 
 # Import Timetable model and serializer from teacher app

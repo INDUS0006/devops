@@ -358,24 +358,21 @@ class ApiService {
 
   /// Fetch chat messages between two users using ChatMessage API (new WhatsApp/Telegram-like chat)
   /// Uses the new ChatMessage model endpoint for real-time chat history
-  static Future<List<Map<String, dynamic>>> fetchChatMessages(String senderUsername, String recipientUsername) async {
+  static Future<List<dynamic>> fetchChatMessages(String senderUsername, String recipientUsername, {String? otherUserId, String? groupId}) async {
     try {
       final headers = await _getAuthHeaders();
-      final uri = Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/').replace(
-        queryParameters: {
-          'sender': senderUsername,
-          'recipient': recipientUsername,
-        },
-      );
+      final query = <String, String>{
+        'sender': senderUsername,
+        'recipient': recipientUsername,
+      };
+      if (otherUserId != null) query['other_user_id'] = otherUserId;
+      if (groupId != null) query['group_id'] = groupId;
+      final uri = Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/').replace(queryParameters: query);
       final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body);
-        if (data is List) {
-          return List<Map<String, dynamic>>.from(data);
-        }
-        if (data is Map && data.containsKey('results')) {
-          return List<Map<String, dynamic>>.from(data['results'] as List);
-        }
+        if (data is List) return List<dynamic>.from(data);
+        if (data is Map && data.containsKey('results')) return List<dynamic>.from(data['results'] as List);
         return [];
       }
       debugPrint('Failed to fetch chat messages: ${resp.statusCode}');
@@ -812,50 +809,18 @@ class ApiService {
     }
   }
 
-  static Future<List<dynamic>> fetchChatMessages(String user1, String user2, {String? otherUserId, String? groupId}) async {
+  /// Fetch chat history by contact ID (student-parent API)
+  static Future<List<dynamic>> fetchChatHistoryByContactId(String contactId) async {
     try {
       final headers = await _getAuthHeaders();
-      // Use named params if provided, otherwise fallback to positional logic (though backend likely needs specific params)
-      // If otherUserId/groupId are provided, we should probably use them in query params?
-      // Based on Teacher_Communication usage vs original implementation:
-      // The original implementation used 'user1' and 'user2' query params.
-      // Teacher_Communication passes 'senderUsername' as user1, 'contactUsername/empty' as user2.
-      // And passes 'otherUserId' / 'groupId'.
-      
-      var uri = Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/');
-      final query = <String, String>{
-        'user1': user1,
-        'user2': user2,
-      };
-      if (otherUserId != null) query['other_user_id'] = otherUserId;
-      if (groupId != null) query['group_id'] = groupId;
-      
-      uri = uri.replace(queryParameters: query);
-      
-      final resp = await http.get(uri, headers: headers);
+      final resp = await http.get(
+        Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/?other_user_id=$contactId'),
+        headers: headers
+      );
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body);
         if (data is List) return data;
         if (data is Map && data.containsKey('results')) return data['results'] as List;
-      }
-      return [];
-    } catch (e) {
-      debugPrint('Error fetching chat messages: $e');
-      return [];
-    }
-  }
-
-  static Future<List<dynamic>> fetchChatHistory(String contactId) async {
-    try {
-      final headers = await _getAuthHeaders();
-      final resp = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-messages/?other_user_id=$contactId'), 
-        headers: headers
-      );
-      if (resp.statusCode == 200) {
-         final data = jsonDecode(resp.body);
-         if (data is List) return data;
-         if (data is Map && data.containsKey('results')) return data['results'] as List;
       }
       return [];
     } catch (e) {

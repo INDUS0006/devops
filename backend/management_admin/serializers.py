@@ -4,7 +4,7 @@ Serializers for management_admin app
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 from django.utils import timezone
-from .models import File, Department, Teacher, Student, DashboardStats, NewAdmission, Examination_management, Fee, PaymentHistory, Bus, BusStop, BusStopStudent, BusStopAttendance, Event, Award, AwardCertificate, CampusFeature, Activity, Gallery, GalleryImage, PushNotificationLog
+from .models import File, Department, Teacher, Student, DashboardStats, NewAdmission, Examination_management, Fee, PaymentHistory, Bus, BusStop, BusStopStudent, BusStopAttendance, Event, Award, AwardCertificate, CampusFeature, Activity, Gallery, GalleryImage, PushNotificationLog, Curriculum, RTIDocument
 
 from main_login.serializers import UserSerializer
 from main_login.serializer_mixins import SchoolIdMixin

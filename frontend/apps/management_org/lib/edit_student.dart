@@ -886,9 +886,6 @@ class _EditStudentPageState extends State<EditStudentPage> {
                                         prefixIcon: const Icon(Icons.badge),
                                       ),
                                       inputFormatters: [UpperCaseTextFormatter()],
-                                        }
-                                        return null;
-                                      },
                                     ),
                                   ),
                                   const SizedBox(width: 20),

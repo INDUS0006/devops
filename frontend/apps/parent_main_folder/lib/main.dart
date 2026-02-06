@@ -153,7 +153,16 @@ class SchoolManagementSystemApp extends StatelessWidget {
 // -------------------------------------------------------------------------
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final Map<String, dynamic>? contact;
+  final bool isGroup;
+  final void Function(String name, String lastMessage, String timestamp, bool isSentByMe, bool isRead)? onLastMessageUpdate;
+
+  const HomeScreen({
+    super.key,
+    this.contact,
+    this.isGroup = false,
+    this.onLastMessageUpdate,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -162,6 +171,34 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   DashboardData mockData = DashboardData();
   final math.Random _random = math.Random();
+
+  // Chat-related state (used when HomeScreen is used as chat with contact != null)
+  final List<Map<String, dynamic>> _messages = [];
+  Map<String, dynamic>? _replyingTo;
+  Map<String, dynamic>? _editingMessage;
+  final TextEditingController _messageController = TextEditingController();
+  bool _isTextFieldEmpty = true;
+
+  Future<void> _loadExistingMessages() async {}
+  void _initializeRealtimeChat() {}
+  String _formatMessageTime(String? timeStr) => timeStr ?? '';
+  Widget _buildDateSeparator(String timestamp) => const SizedBox.shrink();
+  Future<void> _downloadAttachment(String? urlStr, String? name) async {}
+  void _showImagePreview(String? urlStr, String? name) {}
+
+  Future<void> _fetchBusDetails({String? studentId}) async {
+    try {
+      final details = await api.ApiService.fetchBusDetailsForDashboard(studentId ?? _studentId);
+      if (mounted) {
+        setState(() {
+          mockData.busDetails.clear();
+          mockData.busDetails.addAll(details);
+        });
+      }
+    } catch (e) {
+      debugPrint('Failed to fetch bus details: $e');
+    }
+  }
 
   // Initialize state variables for Calendar
   int currentMonth = DateTime.now().month - 1; // 0-indexed for month names
@@ -186,6 +223,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadParentProfile(); // This will trigger _fetchAttendance after getting student ID
     _initFcm();
     _loadNotificationCount();
+  }
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadNotificationCount() async {
@@ -215,6 +258,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await FcmService.registerTokenIfNeeded();
     } catch (e) {
       debugPrint('FCM init: $e');
+    }
     _fetchStudyMaterialCount(); // Fetch count
     _loadCachedSchoolDetails();
     _loadParentProfile(); // This will trigger _fetchAttendance after getting student ID
@@ -6650,7 +6694,7 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
       } else {
         if (['.jpg', '.jpeg', '.png'].any((ext) => url.toLowerCase().endsWith(ext))) {
            var response = await Dio().get(url, options: Options(responseType: ResponseType.bytes));
-           final result = await ImageGallerySaver.saveImage(
+           final result = await ImageGallerySaverPlus.saveImage(
              Uint8List.fromList(response.data),
              quality: 100, 
              name: fileName
@@ -6669,7 +6713,7 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
        try {
         await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
       } catch (e2) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Download failed: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Download failed: $e2')));
       }
     }
   }

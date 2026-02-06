@@ -51,6 +51,7 @@ class Endpoints {
   static const String notifications = '/management-admin/notifications/';
   static const String calendar = '/management-admin/events/';
    static const String pushNotificationLogs = '/management-admin/push-notification-logs/';
+  static const String sendPush = '/management-admin/send-push/';
   static const String campusLife = '/management-admin/campus-features/';
   static const String curriculum = '/management-admin/curriculum/';
 

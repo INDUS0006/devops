@@ -238,6 +238,7 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Map<String, dynamic>> _recentAwards = [];
   List<Map<String, dynamic>> _recentAdmissions = [];
   List<Map<String, dynamic>> _galleryItems = [];
+  List<Map<String, dynamic>> _rtiRequests = [];
 
 
 
@@ -251,9 +252,11 @@ class _DashboardPageState extends State<DashboardPage> {
       end: Alignment.bottomRight,
     );
 
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
     return LayoutBuilder(
       builder: (context, constraints) {
         final showSidebar = constraints.maxWidth >= 1100;
+        final showDrawer = !showSidebar;
         return Scaffold(
           key: _scaffoldKey,
           drawer: showSidebar
@@ -266,8 +269,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       activeRoute: '/dashboard',
                     ),
                   ),
-                )
-              : null,
+                ),
           body: isAndroid
               ? Container(
                   color: const Color(0xFFF5F6FA),

@@ -95,6 +95,9 @@ class ExamSerializer(SchoolIdMixin, serializers.ModelSerializer):
             'duration_minutes', 'room_no',
             'exam_date', 'total_marks', 'created_at', 'updated_at',
             'class_name', 'section'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
     def create(self, validated_data):
         # Auto-assign teacher
         try:

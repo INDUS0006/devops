@@ -23,6 +23,7 @@ import 'Teacher_Results.dart';
 import 'Teacher_Projects.dart';
 import 'Teacher_Tasks.dart';
 import 'teacher_homework.dart'; // Added this
+import 'teacher_curriculum.dart';
 import 'teacher_results_grades_hub.dart'; // Separate hub for results and grades
 import 'services/api_service.dart' as api;
 import 'package:firebase_core/firebase_core.dart';
@@ -615,7 +616,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => const TeacherCurriculumPage(),
+            builder: (context) => TeacherCurriculumPage(),
           ),
         );
         break;
