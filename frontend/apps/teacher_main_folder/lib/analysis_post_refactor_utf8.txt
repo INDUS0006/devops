@@ -1,0 +1,24 @@
+﻿Analyzing teacher-grades.dart...                                
+
+   info - The file name 'teacher-grades.dart' isn't a lower_case_with_underscores identifier - teacher-grades.dart:1:1 - file_names
+warning - The value of the field '_allClasses' isn't used - teacher-grades.dart:96:17 - unused_field
+
+flutter : 2 issues found. 
+(ran in 3.3s)
+At line:1 char:1
++ flutter analyze 
+teacher-grades.dart 
+--no-pub > 
+analysis_post_refactor ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~
+    + CategoryInfo          
+    : NotSpe    cified: (2 
+issue    s found. (ran in   
+  3.3s):String) [    ], 
+RemoteExcepti    on
+    + FullyQualified    
+ErrorId : Native    
+CommandError
+ 

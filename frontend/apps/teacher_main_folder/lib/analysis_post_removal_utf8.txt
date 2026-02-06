@@ -1,0 +1,25 @@
+﻿Analyzing teacher-grades.dart...                                
+
+   info - The file name 'teacher-grades.dart' isn't a lower_case_with_underscores identifier - teacher-grades.dart:1:1 - file_names
+
+flutter : 1 issue 
+found. (ran in 6.7s)
+At line:1 char:1
++ flutter analyze 
+teacher-grades.dart 
+--no-pub > analysis_p
+ost_removal. ...
++ ~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~
+    + CategoryInfo   
+           : NotSpe  
+  cified: (1 issue   
+  found. (ran in     
+6.7s):String) []    
+, RemoteExceptio    n
+    + FullyQualified 
+   ErrorId : Native  
+  CommandError
+ 

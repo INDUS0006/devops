@@ -1,0 +1,77 @@
+import 'package:flutter/services.dart';
+
+/// Capitalizes the first letter of every word.
+/// Useful for Names, Titles, Places.
+/// Example: "john doe" -> "John Doe"
+class CapitalizeWordsInputFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.isEmpty) return newValue;
+
+    String text = newValue.text;
+    StringBuffer buffer = StringBuffer();
+
+    for (int i = 0; i < text.length; i++) {
+      String char = text[i];
+      // Capitalize first char or char after space, hyphen, or dot followed by space (initials)
+      if (i == 0 || 
+          text[i - 1] == ' ' || 
+          text[i - 1] == '-' || 
+          (i > 1 && text[i - 1] == ' ' && text[i - 2] == '.')) { // supporting initials like "P. K. Sharma"
+        buffer.write(char.toUpperCase());
+      } else {
+        buffer.write(char);
+      }
+    }
+
+    return newValue.copyWith(text: buffer.toString());
+  }
+}
+
+/// Capitalizes the first letter of sentences.
+/// Useful for Descriptions, Remarks, Notes.
+/// Example: "hello world. this is a test." -> "Hello world. This is a test."
+class CapitalizeFirstLetterFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.isEmpty) return newValue;
+    
+    String text = newValue.text;
+    StringBuffer buffer = StringBuffer();
+    
+    for (int i = 0; i < text.length; i++) {
+        String char = text[i];
+        // Capitalize first char
+        // Also capitalize after ". " or "! " or "? " or newline
+        if (i == 0) {
+            buffer.write(char.toUpperCase());
+        } else if (i >= 2 && text[i-1] == ' ' && (text[i-2] == '.' || text[i-2] == '!' || text[i-2] == '?')) {
+             buffer.write(char.toUpperCase());
+        } else if (text[i-1] == '\n') {
+             buffer.write(char.toUpperCase());
+        } else {
+            buffer.write(char);
+        }
+    }
+    return newValue.copyWith(text: buffer.toString());
+  }
+}
+
+/// Capitalizes every character.
+/// Useful for Codes, IDs, Sections.
+/// Example: "abc" -> "ABC"
+class UpperCaseTextFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return newValue.copyWith(text: newValue.text.toUpperCase());
+  }
+}
