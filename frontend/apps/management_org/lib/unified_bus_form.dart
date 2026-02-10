@@ -1593,7 +1593,55 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
   
   bool _validateCurrentStep() {
     if (_currentStep == 0) {
-      if (!_formKey.currentState!.validate()) return false;
+      final formState = _formKey.currentState;
+      if (formState != null) {
+        if (!formState.validate()) return false;
+      } else {
+        // Step 0 form is not mounted (user is on another step). Validate manually.
+        if (_busNumberController.text.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Bus number is required')),
+          );
+          return false;
+        }
+        if (_busType == null || _busType!.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Please select bus type')),
+          );
+          return false;
+        }
+        final cap = int.tryParse(_capacityController.text.trim());
+        if (cap == null || cap <= 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Please enter a valid capacity')),
+          );
+          return false;
+        }
+        if (_registrationNumberController.text.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Registration number is required')),
+          );
+          return false;
+        }
+        if (_driverNameController.text.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Driver name is required')),
+          );
+          return false;
+        }
+        if (_driverLicenseController.text.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Driver license is required')),
+          );
+          return false;
+        }
+        if (_routeNameController.text.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Route name is required')),
+          );
+          return false;
+        }
+      }
       if (_morningStartTime == null ||
           _morningEndTime == null ||
           _afternoonStartTime == null ||

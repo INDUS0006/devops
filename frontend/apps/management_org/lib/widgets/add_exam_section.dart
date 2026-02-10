@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:core/utils/capitalization_formatters.dart';
 
+String _capitalizeFirstOnly(String s) {
+  if (s.isEmpty) return s;
+  return s.length == 1 ? s.toUpperCase() : s[0].toUpperCase() + s.substring(1);
+}
+
 class AddExamSection extends StatelessWidget {
   final GlobalKey<FormState> formKey;
   final TextEditingController titleController;
@@ -89,7 +94,7 @@ class AddExamSection extends StatelessWidget {
             const SizedBox(height: 20),
             _buildTextField(
               controller: titleController,
-              label: 'Exam Title',
+              label: 'Exam Title *',
               hint: 'Enter exam title',
               textCapitalization: TextCapitalization.words,
               inputFormatters: [CapitalizeWordsInputFormatter()],
@@ -98,7 +103,7 @@ class AddExamSection extends StatelessWidget {
               children: [
                 Expanded(
                   child: _buildDropdown(
-                    label: 'Exam Type',
+                    label: 'Exam Type *',
                     value: typeValue,
                     onChanged: onTypeChanged,
                     items: const [
@@ -113,7 +118,7 @@ class AddExamSection extends StatelessWidget {
                 const SizedBox(width: 16),
                 Expanded(
                   child: DatePickerField(
-                    label: 'Exam Date',
+                    label: 'Exam Date *',
                     value: dateValue,
                     onTap: onPickDate,
                   ),
@@ -124,7 +129,7 @@ class AddExamSection extends StatelessWidget {
               children: [
                 Expanded(
                   child: TimePickerField(
-                    label: 'Exam Time',
+                    label: 'Exam Time *',
                     value: timeValue,
                     onTap: onPickTime,
                   ),
@@ -132,7 +137,7 @@ class AddExamSection extends StatelessWidget {
                 const SizedBox(width: 16),
                 Expanded(
                   child: _buildDropdown(
-                    label: 'Class',
+                    label: 'Class *',
                     value: classValue,
                     onChanged: onClassChanged,
                     items: _classOptions,
@@ -143,18 +148,20 @@ class AddExamSection extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: TextFormField(
-                      initialValue: sectionValue,
+                      initialValue: sectionValue != null && sectionValue!.trim().isNotEmpty
+                          ? _capitalizeFirstOnly(sectionValue!.trim())
+                          : sectionValue,
                       decoration: InputDecoration(
-                        labelText: 'Section',
-                        hintText: 'e.g. A, ALL',
+                        labelText: 'Section *',
+                        hintText: 'e.g. A, All',
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       ),
-                      textCapitalization: TextCapitalization.characters,
+                      textCapitalization: TextCapitalization.none,
                       inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
-                        UpperCaseTextFormatter(),
+                        FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z]')),
+                        CapitalizeFirstLetterOnlyFormatter(),
                       ],
-                      onChanged: (v) => onSectionChanged(v.trim().toUpperCase()),
+                      onChanged: (v) => onSectionChanged(_capitalizeFirstOnly(v.trim())),
                       validator: (val) => (val == null || val.isEmpty) ? 'Required' : null,
                     ),
                   ),
@@ -166,7 +173,7 @@ class AddExamSection extends StatelessWidget {
                 Expanded(
                   child: _buildTextField(
                     controller: subjectController,
-                    label: 'Subject',
+                    label: 'Subject *',
                     hint: 'Enter subject',
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: [CapitalizeWordsInputFormatter()],
@@ -176,9 +183,16 @@ class AddExamSection extends StatelessWidget {
                 Expanded(
                   child: _buildTextField(
                     controller: durationController,
-                    label: 'Duration (minutes)',
+                    label: 'Duration (minutes) *',
                     hint: '90',
                     keyboardType: TextInputType.number,
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'Required';
+                      final n = int.tryParse(v.trim());
+                      if (n == null) return 'Enter a valid number';
+                      if (n < 1 || n > 600) return 'Duration must be 1–600 minutes';
+                      return null;
+                    },
                   ),
                 ),
               ],
@@ -188,30 +202,39 @@ class AddExamSection extends StatelessWidget {
                 Expanded(
                   child: _buildTextField(
                     controller: marksController,
-                    label: 'Maximum Marks',
+                    label: 'Maximum Marks *',
                     hint: '100',
                     keyboardType: TextInputType.number,
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'Required';
+                      final n = int.tryParse(v.trim());
+                      if (n == null) return 'Enter a valid number';
+                      if (n < 1 || n > 1000) return 'Marks must be 1–1000';
+                      return null;
+                    },
                   ),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: _buildTextField(
                     controller: locationController,
-                    label: 'Exam Location',
+                    label: 'Exam Location (optional)',
                     hint: 'Hall A / Room 101',
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: [CapitalizeWordsInputFormatter()],
+                    validator: (_) => null,
                   ),
                 ),
               ],
             ),
             _buildTextField(
               controller: descriptionController,
-              label: 'Description',
+              label: 'Description (optional)',
               hint: 'Enter exam description and instructions',
               maxLines: 3,
               textCapitalization: TextCapitalization.sentences,
               inputFormatters: [CapitalizeFirstLetterFormatter()],
+              validator: (_) => null,
             ),
             const SizedBox(height: 16),
             SizedBox(
@@ -252,6 +275,7 @@ class AddExamSection extends StatelessWidget {
     TextInputType keyboardType = TextInputType.text,
     TextCapitalization textCapitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
+    String? Function(String?)? validator,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -261,8 +285,9 @@ class AddExamSection extends StatelessWidget {
         keyboardType: keyboardType,
         textCapitalization: textCapitalization,
         inputFormatters: inputFormatters,
-        validator: (value) =>
-            value == null || value.isEmpty ? 'This field is required' : null,
+        validator: validator ??
+            (value) =>
+                value == null || value.trim().isEmpty ? 'This field is required' : null,
         decoration: InputDecoration(
           labelText: label,
           hintText: hint,

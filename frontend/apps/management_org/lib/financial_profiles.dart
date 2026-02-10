@@ -218,10 +218,12 @@ class _FinancialProfilesPageState extends State<FinancialProfilesPage> {
   }
 
   void _showAddStaffDialog() {
-    showDialog(
+    showDialog<bool>(
       context: context,
       builder: (context) => AddStaffDialog(onSuccess: _loadFinancialUsers),
-    );
+    ).then((result) {
+      _loadFinancialUsers();
+    });
   }
 
   Widget _buildBody() {

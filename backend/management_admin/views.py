@@ -56,6 +56,8 @@ from main_login.permissions import IsManagementAdmin, IsFinancial, IsReadOnly, I
 from main_login.mixins import SchoolFilterMixin
 from main_login.utils import get_user_school_id
 from django.conf import settings
+from django.db import transaction
+from django.db.models import Q
 
 
 
@@ -421,7 +423,17 @@ class NewAdmissionViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     search_fields = ['student_name', 'parent_name', 'parent_phone', 'email', 'admission_number', 'student_id']
     ordering_fields = ['created_at', 'status', 'student_name']
     ordering = ['-created_at']
-    
+
+    def get_queryset(self):
+        """Include admissions for this school, or with null school_id (so they can be approved and assigned)."""
+        queryset = NewAdmission.objects.all()
+        if hasattr(self.request.user, 'role') and self.request.user.role and self.request.user.role.name == 'super_admin':
+            return queryset
+        school_id = self.get_school_id()
+        if not school_id:
+            return queryset.none()
+        return queryset.filter(Q(school_id=school_id) | Q(school_id__isnull=True) | Q(school_id=''))
+
     def create(self, request, *args, **kwargs):
         """Override create to provide better error messages"""
         import logging
@@ -547,8 +559,7 @@ class NewAdmissionViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     
     def update(self, request, *args, **kwargs):
         """Override update to provide better error messages and handle partial updates"""
-        params = kwargs.copy() # Avoid modifying kwargs directly
-        partial = kwargs.pop('partial', False)
+        partial = kwargs.pop('partial', False) or request.method == 'PATCH'
         instance = self.get_object()
         old_status = instance.status
         
@@ -587,61 +598,64 @@ class NewAdmissionViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
+        new_status = serializer.validated_data.get('status', old_status)
+        created_student = None
+
         try:
-            # Get the new status from validated data
-            new_status = serializer.validated_data.get('status', old_status)
-            
-            # Perform the update
-            self.perform_update(serializer)
-            
-            # Refresh instance to get updated data
-            instance.refresh_from_db()
-            
-            # If status changed to 'Approved', create Student record
-            created_student = None
-            if old_status != 'Approved' and new_status == 'Approved':
-                try:
+            with transaction.atomic():
+                # Perform the update (status, etc.)
+                self.perform_update(serializer)
+                instance.refresh_from_db()
+
+                # If status changed to 'Approved', create Student record in same transaction
+                if old_status != 'Approved' and new_status == 'Approved':
+                    school_id = get_user_school_id(request.user)
+                    if school_id and not instance.school_id:
+                        instance.school_id = school_id
+                        instance.save(update_fields=['school_id'])
                     created_student = instance.create_student_from_admission()
-                except Exception as e:
-                    return Response(
-                        {
-                            'success': False,
-                            'message': f'Admission approved but failed to create student record: {str(e)}',
-                            'error': 'Failed to create student',
-                        },
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-            
-            if getattr(instance, '_prefetched_objects_cache', None):
-                instance._prefetched_objects_cache = {}
-            
-            # Prepare response data
-            response_data = serializer.data.copy()
-            if created_student:
-                # Include student information in response
-                student_serializer = StudentSerializer(created_student)
-                response_data['created_student'] = student_serializer.data
-                message = 'Admission approved and student record created successfully'
-            else:
-                message = 'Admission updated successfully'
-            
-            return Response(
-                {
-                    'success': True,
-                    'message': message,
-                    'data': response_data,
-                },
-                status=status.HTTP_200_OK
-            )
+                else:
+                    created_student = None
+
+                # If admission is approved, keep linked Student record in sync with admission data
+                if new_status == 'Approved' and created_student is None:
+                    synced_student = instance.sync_student_from_admission()
+                    if synced_student is not None:
+                        created_student = synced_student  # Include in response so UI knows student was updated
+
         except Exception as e:
             return Response(
                 {
                     'success': False,
-                    'message': str(e),
-                    'error': 'Failed to update admission',
+                    'message': f'Admission approved but failed to create student record: {str(e)}',
+                    'error': 'Failed to create student' if (old_status != 'Approved' and new_status == 'Approved') else str(e),
                 },
                 status=status.HTTP_400_BAD_REQUEST
             )
+
+        if getattr(instance, '_prefetched_objects_cache', None):
+            instance._prefetched_objects_cache = {}
+
+        response_data = serializer.data.copy()
+        if created_student:
+            student_serializer = StudentSerializer(created_student)
+            response_data['created_student'] = student_serializer.data
+            # Distinguish new approval vs edit of approved admission (sync)
+            if old_status != 'Approved' and new_status == 'Approved':
+                message = 'Admission approved and student record created successfully'
+            else:
+                message = 'Admission and student record updated successfully'
+        else:
+            message = 'Admission updated successfully'
+
+        return Response(
+            {
+                'success': True,
+                'message': message,
+                'data': response_data,
+            },
+            status=status.HTTP_200_OK
+        )
     
     @action(detail=True, methods=['post'], url_path='approve')
     def approve(self, request, pk=None):
@@ -764,31 +778,62 @@ class FinancialUserViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         from main_login.serializers import FinancialDetailsSerializer
         return FinancialDetailsSerializer
 
-    def perform_create(self, serializer):
-        """Set school_id when creating financial user"""
+    def create(self, request, *args, **kwargs):
+        """Override to log validation errors when create returns 400 and enforce school_id check."""
+        # Same school_id check as SchoolFilterMixin.create()
         school_id = self.get_school_id()
-        # Create the user first
-        user = serializer.save()
-        # Manually set school_id since it's editable=False in the model
-        # We need to update it directly using update() to bypass the editable check
-        if school_id:
-            User.objects.filter(pk=user.pk).update(school_id=school_id)
-            # Refresh the instance to get the updated school_id
-            user.refresh_from_db()
-    
+        if hasattr(request.user, 'role') and request.user.role and request.user.role.name == 'super_admin':
+            pass  # super admin can create
+        elif not school_id:
+            return Response(
+                {
+                    'success': False,
+                    'message': 'No school associated with your account. Please contact administrator.',
+                    'error': 'School not found'
+                },
+                status=status.HTTP_403_FORBIDDEN
+            )
+        # Normalize request data to dict (JSON body is already dict; form is QueryDict)
+        try:
+            data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
+        except Exception:
+            data = request.data
+        # Accept 'mobile' as alias for 'phone'
+        if isinstance(data, dict) and 'phone' not in data and 'mobile' in data:
+            data = {**data, 'phone': data.get('mobile') or ''}
+        serializer = self.get_serializer(data=data)
+        if not serializer.is_valid():
+            print("[FinancialUserViewSet] CREATE validation failed:", serializer.errors)
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError(serializer.errors)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def perform_create(self, serializer):
+        """Set school_id when creating financial user (passed to serializer.save so both User and FinancialDetails get it)."""
+        school_id = self.get_school_id()
+        serializer.save(school_id=school_id)
+
+    def perform_destroy(self, instance):
+        """When deleting a financial staff record, also delete the corresponding User."""
+        email = getattr(instance, 'email', None)
+        if email:
+            user = User.objects.filter(email=email, role__name='financial').first()
+            if user:
+                user.delete()
+        instance.delete()
+
     def get_queryset(self):
-        """Override to ensure fresh data and filter by school"""
-        queryset = User.objects.filter(role__name='financial', is_active=True)
+        """Return FinancialDetails so list/retrieve use FinancialDetailsSerializer; filter by school."""
+        queryset = FinancialDetails.objects.filter(is_active=True)
         
         if not self.request.user.is_authenticated:
             return queryset.none()
             
-        # Check if user is super admin
-        if hasattr(self.request.user, 'role') and self.request.user.role:
-            if self.request.user.role.name == 'super_admin':
-                return queryset
+        if hasattr(self.request.user, 'role') and self.request.user.role and self.request.user.role.name == 'super_admin':
+            return queryset
         
-        # Get school_id from mixin
         school_id = self.get_school_id()
         if school_id:
             return queryset.filter(school_id=school_id)

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/validation_errors.dart';
 import 'package:intl/intl.dart';
 
 class AddStaffDialog extends StatefulWidget {
@@ -26,6 +28,8 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
   String? _gender;
   bool _isLoading = false;
   bool _obscurePassword = true;
+  Map<String, String> _fieldErrors = {};
+  String? _formErrorSummary;
 
   @override
   void dispose() {
@@ -44,83 +48,76 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _fieldErrors = {};
+      _formErrorSummary = null;
+    });
 
     try {
       final apiService = ApiService();
+      final mobileDigits = _mobileController.text.trim().replaceAll(RegExp(r'\D'), '');
+      final phone = mobileDigits.length == 10 ? '+91$mobileDigits' : _mobileController.text.trim();
+
       final data = {
         'username': _usernameController.text.trim(),
         'email': _emailController.text.trim(),
         'full_name': '${_firstNameController.text.trim()} ${_lastNameController.text.trim()}',
-        'phone': _mobileController.text.trim(),
+        'phone': phone,
         'address': _addressController.text.trim(),
-        'date_of_birth': _dobController.text.trim(),
-        'gender': _gender,
-        'password': _passwordController.text,
-        'password2': _confirmPasswordController.text,
-        'role': 'financial', // Role is forced by backend but good to send
+        'date_of_birth': _dobController.text.trim().isEmpty ? '' : _dobController.text.trim(),
+        'gender': _gender ?? '',
+        'password': _passwordController.text.trim(),
+        'password2': _confirmPasswordController.text.trim(),
+        'role': 'financial',
       };
 
       final response = await apiService.post(
-        Endpoints.financialUsers, 
+        Endpoints.financialUsers,
         body: data,
       );
 
+      bool dialogClosed = false;
       if (response.success) {
         if (mounted) {
-          Navigator.of(context, rootNavigator: true).pop();
-          widget.onSuccess();
-          // Use a delayed snackbar to ensure scaffold is available
-          Future.delayed(const Duration(milliseconds: 100), () {
-            final scaffoldContext = Navigator.of(context).context;
-            ScaffoldMessenger.of(scaffoldContext).showSnackBar(
-              const SnackBar(content: Text('Financial staff added successfully')),
-            );
-          });
-        }
-      } else {
-        if (mounted) {
-          // Extract detailed error message
-          String errorMessage = response.error ?? 'Failed to add staff';
-          
-          // Try to get more details from response data
-          if (response.data != null) {
-            if (response.data is Map) {
-              final errors = response.data as Map<String, dynamic>;
-              final errorParts = <String>[];
-              
-              errors.forEach((key, value) {
-                if (value is List) {
-                  errorParts.add('$key: ${value.join(", ")}');
-                } else {
-                  errorParts.add('$key: $value');
-                }
-              });
-              
-              if (errorParts.isNotEmpty) {
-                errorMessage = errorParts.join('\n');
-              }
-            }
-          }
-          
-          // Show error in dialog instead of snackbar
+          setState(() => _isLoading = false);
+          dialogClosed = true;
           showDialog(
             context: context,
             builder: (ctx) => AlertDialog(
-              title: const Text('Error'),
-              content: Text(errorMessage),
+              title: const Text('Success'),
+              content: const Text('Financial staff added successfully'),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(ctx),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(context, rootNavigator: true).pop(true);
+                  },
                   child: const Text('OK'),
                 ),
               ],
             ),
           );
         }
+      } else {
+        if (mounted) {
+          final parsed = parseValidationErrors(
+            data: response.data,
+            errorMessage: response.error,
+          );
+          setState(() {
+            _fieldErrors = parsed.fieldErrors;
+            _formErrorSummary = parsed.generalMessage;
+          });
+        }
+      }
+
+      if (!dialogClosed && mounted) {
+        setState(() => _isLoading = false);
       }
     } catch (e) {
       if (mounted) {
+        setState(() => _isLoading = false);
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
@@ -135,8 +132,6 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
           ),
         );
       }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -151,21 +146,44 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
             key: _formKey,
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (_formErrorSummary != null && _formErrorSummary!.isNotEmpty) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      border: Border.all(color: Colors.red.shade200),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(_formErrorSummary!, style: TextStyle(color: Colors.red.shade800, fontSize: 13))),
+                      ],
+                    ),
+                  ),
+                ],
                 TextFormField(
                   controller: _usernameController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Username *',
-                    prefixIcon: Icon(Icons.person_outline),
+                    errorText: _fieldErrors['username'],
+                    prefixIcon: const Icon(Icons.person_outline),
                   ),
                   validator: (v) => v?.isEmpty == true ? 'Required' : null,
+                  onChanged: (_) => setState(() => _fieldErrors.remove('username')),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _emailController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Email *',
-                    prefixIcon: Icon(Icons.email_outlined),
+                    errorText: _fieldErrors['email'],
+                    prefixIcon: const Icon(Icons.email_outlined),
                   ),
                   validator: (v) {
                     if (v == null || v.isEmpty) return 'Required';
@@ -174,6 +192,7 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
                     }
                     return null;
                   },
+                  onChanged: (_) => setState(() => _fieldErrors.remove('email')),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -181,16 +200,24 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
                     Expanded(
                       child: TextFormField(
                         controller: _firstNameController,
-                        decoration: const InputDecoration(labelText: 'First Name *'),
+                        decoration: InputDecoration(
+                          labelText: 'First Name *',
+                          errorText: _fieldErrors['full_name'],
+                        ),
                         validator: (v) => v?.isEmpty == true ? 'Required' : null,
+                        onChanged: (_) => setState(() => _fieldErrors.remove('full_name')),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: TextFormField(
                         controller: _lastNameController,
-                        decoration: const InputDecoration(labelText: 'Last Name *'),
+                        decoration: InputDecoration(
+                          labelText: 'Last Name *',
+                          errorText: _fieldErrors['full_name'],
+                        ),
                         validator: (v) => v?.isEmpty == true ? 'Required' : null,
+                        onChanged: (_) => setState(() => _fieldErrors.remove('full_name')),
                       ),
                     ),
                   ],
@@ -198,28 +225,39 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _mobileController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Mobile Number *',
-                    prefixIcon: Icon(Icons.phone_outlined),
+                    prefixIcon: const Icon(Icons.phone_outlined),
+                    prefixText: '+91 ',
+                    errorText: _fieldErrors['phone'],
                   ),
                   keyboardType: TextInputType.phone,
+                  maxLength: 10,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                  ],
                   validator: (v) {
-                    if (v == null || v.isEmpty) return 'Required';
-                    if (!RegExp(r'^[0-9]{10}$').hasMatch(v)) {
-                      return 'Enter a valid 10-digit mobile number';
+                    final digits = v?.trim() ?? '';
+                    if (digits.isEmpty) return 'Required';
+                    if (digits.length != 10) return 'Enter 10-digit mobile number';
+                    if (!RegExp(r'^[6-9][0-9]{9}$').hasMatch(digits)) {
+                      return 'Must start with 6, 7, 8 or 9 (India)';
                     }
                     return null;
                   },
+                  onChanged: (_) => setState(() => _fieldErrors.remove('phone')),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _addressController,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Address *',
-                    prefixIcon: Icon(Icons.location_on_outlined),
+                    errorText: _fieldErrors['address'],
+                    prefixIcon: const Icon(Icons.location_on_outlined),
                   ),
                   maxLines: 2,
                   validator: (v) => v?.isEmpty == true ? 'Required' : null,
+                  onChanged: (_) => setState(() => _fieldErrors.remove('address')),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -228,9 +266,10 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
                       child: TextFormField(
                         controller: _dobController,
                         readOnly: true,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Date of Birth *',
-                          prefixIcon: Icon(Icons.calendar_today_outlined),
+                          errorText: _fieldErrors['date_of_birth'],
+                          prefixIcon: const Icon(Icons.calendar_today_outlined),
                         ),
                         onTap: () async {
                           final date = await showDatePicker(
@@ -241,6 +280,7 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
                           );
                           if (date != null) {
                             _dobController.text = DateFormat('yyyy-MM-dd').format(date);
+                            setState(() => _fieldErrors.remove('date_of_birth'));
                           }
                         },
                         validator: (v) => v?.isEmpty == true ? 'Required' : null,
@@ -250,16 +290,20 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: _gender,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Gender *',
-                          prefixIcon: Icon(Icons.person_outline),
+                          errorText: _fieldErrors['gender'],
+                          prefixIcon: const Icon(Icons.person_outline),
                         ),
                         items: const [
                           DropdownMenuItem(value: 'Male', child: Text('Male')),
                           DropdownMenuItem(value: 'Female', child: Text('Female')),
                           DropdownMenuItem(value: 'Other', child: Text('Other')),
                         ],
-                        onChanged: (v) => setState(() => _gender = v),
+                        onChanged: (v) => setState(() {
+                          _gender = v;
+                          _fieldErrors.remove('gender');
+                        }),
                         validator: (v) => v == null ? 'Required' : null,
                       ),
                     ),
@@ -271,6 +315,7 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
                   obscureText: _obscurePassword,
                   decoration: InputDecoration(
                     labelText: 'Password *',
+                    errorText: _fieldErrors['password'],
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
                       icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
@@ -287,16 +332,19 @@ class _AddStaffDialogState extends State<AddStaffDialog> {
                     if (!v.contains(RegExp(r'[!@#\$&*~]'))) return 'Must contain special char';
                     return null;
                   },
+                  onChanged: (_) => setState(() => _fieldErrors.remove('password')),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _confirmPasswordController,
                   obscureText: _obscurePassword,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Confirm Password *',
-                    prefixIcon: Icon(Icons.lock_outline),
+                    errorText: _fieldErrors['password2'],
+                    prefixIcon: const Icon(Icons.lock_outline),
                   ),
                   validator: (v) => v != _passwordController.text ? 'Passwords do not match' : null,
+                  onChanged: (_) => setState(() => _fieldErrors.remove('password2')),
                 ),
               ],
             ),

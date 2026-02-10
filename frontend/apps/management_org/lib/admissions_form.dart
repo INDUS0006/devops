@@ -15,6 +15,10 @@ class AdmissionForm extends StatefulWidget {
   final Function(Map<String, dynamic> data, Uint8List? photoBytes) onSubmit;
   final bool isSubmitting;
   final String submitLabel;
+  /// Validation errors from API (field key -> message). Shown under each field.
+  final Map<String, String>? fieldErrors;
+  /// General error message shown at top of form when validation fails.
+  final String? formErrorSummary;
 
   const AdmissionForm({
     super.key,
@@ -22,6 +26,8 @@ class AdmissionForm extends StatefulWidget {
     required this.onSubmit,
     this.isSubmitting = false,
     this.submitLabel = 'Submit',
+    this.fieldErrors,
+    this.formErrorSummary,
   });
 
   @override
@@ -64,7 +70,7 @@ class _AdmissionFormState extends State<AdmissionForm> {
     
     _studentIdController = TextEditingController(text: data?.studentId);
     _admissionNoController = TextEditingController(text: data?.admissionNumber);
-    final nameParts = data?.studentName?.split(' ') ?? [];
+    final nameParts = (data?.studentName ?? '').split(' ');
     _firstNameController = TextEditingController(text: nameParts.isNotEmpty ? nameParts.first : '');
     _lastNameController = TextEditingController(text: nameParts.length > 1 
         ? nameParts.sublist(1).join(' ') 
@@ -208,6 +214,30 @@ class _AdmissionFormState extends State<AdmissionForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (widget.formErrorSummary != null && widget.formErrorSummary!.isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  border: Border.all(color: Colors.red.shade200),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline, color: Colors.red.shade700, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.formErrorSummary!,
+                        style: TextStyle(color: Colors.red.shade800, fontSize: 14),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             // Photo Upload
              Center(
               child: Stack(
@@ -265,6 +295,7 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     decoration: InputDecoration(
                       labelText: 'Student ID *',
                       hintText: 'e.g., STUD-123456',
+                      errorText: widget.fieldErrors?['student_id'],
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       filled: true,
                       fillColor: Colors.grey[50],
@@ -283,6 +314,7 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     decoration: InputDecoration(
                       labelText: 'Admission Number *',
                       hintText: 'e.g., ADM-2026-001',
+                      errorText: widget.fieldErrors?['admission_number'],
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       filled: true,
                       fillColor: Colors.grey[50],
@@ -303,7 +335,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   controller: _firstNameController,
                   textCapitalization: TextCapitalization.words,
                   inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(labelText: 'First Name *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'First Name *',
+                    errorText: widget.fieldErrors?['student_name'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   validator: (v) {
                     if (v?.isEmpty ?? true) return 'Required';
                     if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
@@ -315,7 +353,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   controller: _lastNameController,
                   textCapitalization: TextCapitalization.words,
                   inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(labelText: 'Last Name *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Last Name *',
+                    errorText: widget.fieldErrors?['student_name'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   validator: (v) {
                     if (v?.isEmpty ?? true) return 'Required';
                     if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
@@ -331,7 +375,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   controller: _fatherNameController,
                   textCapitalization: TextCapitalization.words,
                   inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(labelText: 'Father Name *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Father Name *',
+                    errorText: widget.fieldErrors?['father_name'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   validator: (v) {
                     if (v?.isEmpty ?? true) return 'Required';
                     if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
@@ -343,7 +393,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   controller: _motherNameController,
                   textCapitalization: TextCapitalization.words,
                   inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(labelText: 'Mother Name *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Mother Name *',
+                    errorText: widget.fieldErrors?['mother_name'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   validator: (v) {
                     if (v?.isEmpty ?? true) return 'Required';
                     if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
@@ -357,7 +413,14 @@ class _AdmissionFormState extends State<AdmissionForm> {
               children: [
                 Expanded(child: TextFormField(
                   controller: _fatherPhoneController,
-                  decoration: InputDecoration(labelText: 'Father Phone *', prefixText: '+91 ', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Father Phone *',
+                    prefixText: '+91 ',
+                    errorText: widget.fieldErrors?['father_phone'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   keyboardType: TextInputType.phone,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
                   validator: (v) => (v?.length != 10) ? '10 digits required' : null,
@@ -365,7 +428,14 @@ class _AdmissionFormState extends State<AdmissionForm> {
                 const SizedBox(width: 15),
                 Expanded(child: TextFormField(
                   controller: _motherPhoneController,
-                  decoration: InputDecoration(labelText: 'Mother Phone *', prefixText: '+91 ', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Mother Phone *',
+                    prefixText: '+91 ',
+                    errorText: widget.fieldErrors?['mother_phone'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   keyboardType: TextInputType.phone,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
                   validator: (v) => (v?.length != 10) ? '10 digits required' : null,
@@ -375,9 +445,14 @@ class _AdmissionFormState extends State<AdmissionForm> {
             const SizedBox(height: 15),
              TextFormField(
                   controller: _guardianNameController,
-                  textCapitalization: TextCapitalization.words,
-                  inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(labelText: 'Guardian Name', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Guardian Name (optional)',
+                    hintText: 'Any letters, numbers or symbols',
+                    errorText: widget.fieldErrors?['guardian_name'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
             ),
              const SizedBox(height: 15),
             Row(
@@ -388,6 +463,7 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     child: InputDecorator(
                       decoration: InputDecoration(
                         labelText: 'Date of Birth *',
+                        errorText: widget.fieldErrors?['date_of_birth'],
                         suffixIcon: const Icon(Icons.calendar_today),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                         filled: true, fillColor: Colors.grey[50],
@@ -402,7 +478,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
                 const SizedBox(width: 15),
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    decoration: InputDecoration(labelText: 'Gender *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                    decoration: InputDecoration(
+                      labelText: 'Gender *',
+                      errorText: widget.fieldErrors?['gender'],
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      filled: true,
+                      fillColor: Colors.grey[50],
+                    ),
                     value: _selectedGender,
                     items: ['Male', 'Female', 'Other'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
                     onChanged: (v) => setState(() => _selectedGender = v),
@@ -416,7 +498,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    decoration: InputDecoration(labelText: 'Applying for Class *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                    decoration: InputDecoration(
+                      labelText: 'Applying for Class *',
+                      errorText: widget.fieldErrors?['applying_class'],
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      filled: true,
+                      fillColor: Colors.grey[50],
+                    ),
                     value: _selectedClass,
                     items: ['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'].map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
                     onChanged: (v) => setState(() => _selectedClass = v),
@@ -433,7 +521,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     // For safety, let's use a Controller because we might want to clear it programmatically.
                     // Actually, I didn't create a controller for section above, I see `_selectedSection` string.
                     // Let's stick to the pattern:
-                    decoration: InputDecoration(labelText: 'Section *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                    decoration: InputDecoration(
+                      labelText: 'Section *',
+                      errorText: widget.fieldErrors?['section'],
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      filled: true,
+                      fillColor: Colors.grey[50],
+                    ),
                     textCapitalization: TextCapitalization.characters,
                     inputFormatters: [
                       UpperCaseTextFormatter(),
@@ -447,12 +541,24 @@ class _AdmissionFormState extends State<AdmissionForm> {
             const SizedBox(height: 15),
              TextFormField(
                   controller: _emailController,
-                  decoration: InputDecoration(labelText: 'Email *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Email *',
+                    errorText: widget.fieldErrors?['email'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   validator: (v) => (v == null || !v.contains('@')) ? 'Valid Email Required' : null,
             ),
             const SizedBox(height: 15),
              DropdownButtonFormField<String>(
-                decoration: InputDecoration(labelText: 'Blood Group *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                decoration: InputDecoration(
+                  labelText: 'Blood Group *',
+                  errorText: widget.fieldErrors?['blood_group'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
                 value: _selectedBloodGroup,
                 items: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((b) => DropdownMenuItem(value: b, child: Text(b))).toList(),
                 onChanged: (v) => setState(() => _selectedBloodGroup = v),
@@ -464,13 +570,26 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   maxLines: 3,
                   textCapitalization: TextCapitalization.sentences,
                   inputFormatters: [CapitalizeFirstLetterFormatter()],
-                  decoration: InputDecoration(labelText: 'Address *', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Address *',
+                    errorText: widget.fieldErrors?['address'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   validator: (v) => (v?.length ?? 0) < 10 ? 'Min 10 chars' : null,
               ),
               const SizedBox(height: 15),
                TextFormField(
                   controller: _emergencyContactController,
-                  decoration: InputDecoration(labelText: 'Emergency Contact *', prefixText: '+91 ', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Emergency Contact *',
+                    prefixText: '+91 ',
+                    errorText: widget.fieldErrors?['emergency_contact'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                    keyboardType: TextInputType.phone,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
                   validator: (v) => (v?.length != 10) ? '10 digits required' : null,
@@ -479,13 +598,25 @@ class _AdmissionFormState extends State<AdmissionForm> {
                TextFormField(
                   controller: _medicalInfoController,
                   textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    labelText: 'Medical Information',
+                    errorText: widget.fieldErrors?['medical_information'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
                   maxLines: 3,
                   inputFormatters: [CapitalizeFirstLetterFormatter()],
-                  decoration: InputDecoration(labelText: 'Medical Info', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
               ),
               const SizedBox(height: 15),
                DropdownButtonFormField<String>(
-                decoration: InputDecoration(labelText: 'Category', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                decoration: InputDecoration(
+                  labelText: 'Category',
+                  errorText: widget.fieldErrors?['category'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
                 value: _selectedCategory,
                 items: ['General', 'OBC', 'SC', 'ST', 'EWS', 'Other'].map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
                 onChanged: (v) => setState(() => _selectedCategory = v),
@@ -495,7 +626,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   controller: _prevSchoolController,
                   textCapitalization: TextCapitalization.words,
                   inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(labelText: 'Previous School', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Previous School',
+                    errorText: widget.fieldErrors?['previous_school'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
               ),
                const SizedBox(height: 15),
                TextFormField(
@@ -503,7 +640,13 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   textCapitalization: TextCapitalization.sentences,
                   maxLines: 3,
                   inputFormatters: [CapitalizeFirstLetterFormatter()],
-                  decoration: InputDecoration(labelText: 'Remarks', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)), filled: true, fillColor: Colors.grey[50]),
+                  decoration: InputDecoration(
+                    labelText: 'Remarks',
+                    errorText: widget.fieldErrors?['remarks'],
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
               ),
                const SizedBox(height: 20),
               
@@ -517,7 +660,25 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   child: widget.isSubmitting
-                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Text(
+                              widget.submitLabel.toLowerCase().contains('update') ? 'Updating...' : 'Submitting...',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                            ),
+                          ],
+                        )
                       : Text(widget.submitLabel, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
                 ),
               ),

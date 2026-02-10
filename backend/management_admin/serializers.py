@@ -390,7 +390,7 @@ class StudentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Student
         fields = [
-            'email', 'user', 'school', 'school_id', 'school_name', 'student_id',
+            'id', 'email', 'user', 'school', 'school_id', 'school_name', 'student_id',
             'student_name', 'parent_name', 'date_of_birth', 'gender',
             'applying_class', 'section', 'address', 'category', 'admission_number',
             'parent_phone', 'emergency_contact', 'medical_information',
@@ -403,7 +403,7 @@ class StudentSerializer(serializers.ModelSerializer):
             'grade',
             'created_at', 'updated_at'
         ]
-        read_only_fields = ['email', 'school_id', 'created_at', 'updated_at', 'user', 'profile_photo_url']
+        read_only_fields = ['id', 'email', 'school_id', 'created_at', 'updated_at', 'user', 'profile_photo_url']
 
     def get_bus_route(self, obj):
         # Find the student's bus route via BusStopStudent -> BusStop -> Bus
@@ -500,14 +500,15 @@ class StudentSerializer(serializers.ModelSerializer):
             return ""
 
     def get_section(self, obj):
-        """Get section from latest enrollment"""
+        """Get section from latest enrollment, or fall back to student's section field (e.g. from admission)."""
         try:
             enrollment = obj.student_classes.order_by('-enrolled_date').first()
             if enrollment and enrollment.class_obj:
-                return enrollment.class_obj.section
-            return ""
+                return enrollment.class_obj.section or ""
+            # Fallback to Student model's section (set from admission, etc.)
+            return (obj.section or "").strip()
         except Exception:
-            return ""
+            return (getattr(obj, 'section', None) or "").strip() or ""
 
     def get_awards(self, obj):
         from .models import Award
@@ -882,16 +883,15 @@ class BusSerializer(SchoolIdMixin, serializers.ModelSerializer):
         return stops_data
 
     def get_afternoon_stops(self, obj):
-        """Get afternoon stops with their students"""
-        # Get all afternoon stops for this bus, ordered by stop_order
-        afternoon_stops = obj.stops.filter(route_type='afternoon').order_by('stop_order')
-        
-        stops_data = []
-        for stop in afternoon_stops:
-            # Get students for this stop
+        """Get afternoon stops with their students. When an afternoon stop has no students
+        assigned, use the same students as the corresponding morning stop (same stop_order)
+        so that pickup/drop-off view shows consistent student counts."""
+        morning_stops = list(obj.stops.filter(route_type='morning').order_by('stop_order'))
+        afternoon_stops = list(obj.stops.filter(route_type='afternoon').order_by('stop_order'))
+        # Build morning stop students by order for fallback
+        morning_students_by_order = {}
+        for stop in morning_stops:
             students = stop.stop_students.all()
-            
-            # Serialize students
             students_data = []
             for student_link in students:
                 students_data.append({
@@ -904,8 +904,32 @@ class BusSerializer(SchoolIdMixin, serializers.ModelSerializer):
                     'dropoff_time': student_link.dropoff_time.strftime('%H:%M:%S') if student_link.dropoff_time else None,
                     'bus_stop_name': stop.stop_name,
                 })
-            
-            # Serialize stop with students
+            morning_students_by_order[stop.stop_order] = students_data
+
+        stops_data = []
+        for idx, stop in enumerate(afternoon_stops):
+            students = stop.stop_students.all()
+            students_data = []
+            for student_link in students:
+                students_data.append({
+                    'id': str(student_link.id),
+                    'student_id_string': student_link.student_id_string or '',
+                    'student_name': student_link.student_name or '',
+                    'student_class': student_link.student_class or '',
+                    'student_section': student_link.student_section or '',
+                    'pickup_time': student_link.pickup_time.strftime('%H:%M:%S') if student_link.pickup_time else None,
+                    'dropoff_time': student_link.dropoff_time.strftime('%H:%M:%S') if student_link.dropoff_time else None,
+                    'bus_stop_name': stop.stop_name,
+                })
+            # If no students on this afternoon stop, use same students as morning stop at same order
+            if not students_data and idx < len(morning_stops):
+                morning_order = morning_stops[idx].stop_order
+                fallback = morning_students_by_order.get(morning_order, [])
+                # Re-use student data but with afternoon stop name for bus_stop_name
+                students_data = [
+                    {**s, 'bus_stop_name': stop.stop_name}
+                    for s in fallback
+                ]
             stop_data = {
                 'stop_id': stop.stop_id,
                 'stop_name': stop.stop_name,
@@ -921,7 +945,6 @@ class BusSerializer(SchoolIdMixin, serializers.ModelSerializer):
                 'updated_at': stop.updated_at.isoformat() if stop.updated_at else None,
             }
             stops_data.append(stop_data)
-        
         return stops_data
 
 

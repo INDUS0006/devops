@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/validation_errors.dart';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
 
@@ -55,11 +56,14 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
   DateTime? _dob;
   DateTime? _joiningDate;
   Uint8List? _photoBytes;
+  String? _profilePhotoUrl;
 
   bool _isSubmitting = false;
   bool _showSuccess = false;
   bool _showError = false;
   String _errorMessage = '';
+  Map<String, String> _formFieldErrors = {};
+  String? _formErrorSummary;
 
 
 
@@ -117,7 +121,8 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
       if (_classTeacherClass != null && RegExp(r'^\d+$').hasMatch(_classTeacherClass!)) {
         _classTeacherClass = 'Class $_classTeacherClass';
       }
-      _classTeacherSectionController.text = data['class_teacher_grade'] as String? ?? '';
+      final sectionRaw = data['class_teacher_section'] as String? ?? '';
+      _classTeacherSectionController.text = sectionRaw.isEmpty ? '' : sectionRaw[0].toUpperCase() + sectionRaw.substring(1);
       
       if (data['dob'] != null) {
         _dob = DateTime.tryParse(data['dob']);
@@ -126,7 +131,9 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
         _joiningDate = DateTime.tryParse(data['joining_date']);
       }
       _experienceController.text = data['experience']?.toString() ?? '';
-      
+      _profilePhotoUrl = data['profile_photo_url']?.toString();
+      if (_profilePhotoUrl != null && _profilePhotoUrl!.trim().isEmpty) _profilePhotoUrl = null;
+
       setState(() {});
     } catch (e) {
       if (!mounted) return;
@@ -239,7 +246,7 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
         if (_isClassTeacher && _classTeacherClass != null && _classTeacherClass!.isNotEmpty) 
           'class_teacher_class': _classTeacherClass,
         if (_isClassTeacher && _classTeacherSectionController.text.isNotEmpty) 
-          'class_teacher_section': _classTeacherSectionController.text.trim(),
+          'class_teacher_section': _capitalizeFirst(_classTeacherSectionController.text.trim()),
         'subject_specialization': nullIfEmpty(_subjectSpecializationController.text),
         'experience': nullIfEmpty(_experienceController.text),
       };
@@ -288,46 +295,67 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
             : await apiService.put('${Endpoints.teachers}${widget.employeeNo}/', body: payload);
         
         if (!response.success) {
-        String errorMsg = response.error ?? 'Failed to update teacher';
-        
-        // Try to include detailed validation errors if available
-        if (response.data != null && response.data is Map) {
-          final data = response.data as Map;
-          final details = <String>[];
-          data.forEach((key, value) {
-            if (key != 'status' && key != 'success') {
-              var valStr = value.toString();
-              if (valStr.startsWith('[') && valStr.endsWith(']')) {
-                  valStr = valStr.substring(1, valStr.length - 1);
-              }
-              details.add('$key: $valStr');
-            }
+          final parsed = parseValidationErrors(
+            data: response.data,
+            errorMessage: response.error,
+          );
+          if (!mounted) return;
+          setState(() {
+            _isSubmitting = false;
+            _formFieldErrors = parsed.fieldErrors;
+            _formErrorSummary = parsed.generalMessage;
+            _showError = true;
+            _errorMessage = parsed.generalMessage;
           });
-          if (details.isNotEmpty) {
-            errorMsg += '\n${details.join('\n')}';
-          }
+          await _showResultDialog(context, success: false, message: parsed.generalMessage);
+          return;
         }
-        
-        throw Exception(errorMsg);
-      }
       }
 
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
+        _formFieldErrors = {};
+        _formErrorSummary = null;
         _showSuccess = true;
         _showError = false;
       });
+      await _showResultDialog(context, success: true, message: 'Teacher updated successfully.');
+      if (!mounted) return;
       Navigator.pushReplacementNamed(context, '/teachers');
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isSubmitting = false;
-        _showSuccess = false;
+        _formFieldErrors = {};
+        _formErrorSummary = null;
         _showError = true;
         _errorMessage = 'Error updating teacher: $e';
       });
+      await _showResultDialog(context, success: false, message: _errorMessage);
     }
+  }
+
+  Future<void> _showResultDialog(BuildContext context, {required bool success, required String message}) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text(success ? 'Success' : 'Error'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _capitalizeFirst(String s) {
+    if (s.isEmpty) return s;
+    return s[0].toUpperCase() + s.substring(1);
   }
 
   void _previewTeacher() {
@@ -440,11 +468,14 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
                         emergencyContactController: _emergencyContactController,
                         experienceController: _experienceController,
                         photoBytes: _photoBytes,
+                        profilePhotoUrl: _profilePhotoUrl,
                         onPickPhoto: _pickPhoto,
                         isSubmitting: _isSubmitting,
                         showSuccess: _showSuccess,
                         showError: _showError,
                         errorMessage: _errorMessage,
+                        fieldErrors: _formFieldErrors,
+                        formErrorSummary: _formErrorSummary,
                         onSubmit: _submitForm,
                         onPreview: _previewTeacher,
                       ),
@@ -551,11 +582,14 @@ class _FormCard extends StatelessWidget {
   final TextEditingController emergencyContactController;
   final TextEditingController experienceController;
   final Uint8List? photoBytes;
+  final String? profilePhotoUrl;
   final Future<void> Function() onPickPhoto;
   final bool isSubmitting;
   final bool showSuccess;
   final bool showError;
   final String errorMessage;
+  final Map<String, String> fieldErrors;
+  final String? formErrorSummary;
   final Future<void> Function() onSubmit;
   final VoidCallback onPreview;
 
@@ -587,11 +621,14 @@ class _FormCard extends StatelessWidget {
     required this.emergencyContactController,
     required this.experienceController,
     required this.photoBytes,
+    this.profilePhotoUrl,
     required this.onPickPhoto,
     required this.isSubmitting,
     required this.showSuccess,
     required this.showError,
     required this.errorMessage,
+    this.fieldErrors = const {},
+    this.formErrorSummary,
     required this.onSubmit,
     required this.onPreview,
   });
@@ -653,11 +690,16 @@ class _FormCard extends StatelessWidget {
                 icon: Icons.error,
                 text: '❌ $errorMessage',
               ),
-            if (isSubmitting)
-              const _LoadingBanner(text: 'Updating teacher information...'),
+            if (formErrorSummary != null && formErrorSummary!.isNotEmpty)
+              _MessageBanner(
+                gradientColors: const [Color(0xFFFF6B6B), Color(0xFFEE5A52)],
+                icon: Icons.warning_amber,
+                text: formErrorSummary!,
+              ),
             _PhotoUpload(
               gradient: gradient,
               photoBytes: photoBytes,
+              profilePhotoUrl: profilePhotoUrl,
               onPickPhoto: onPickPhoto,
             ),
             const SizedBox(height: 20),
@@ -674,6 +716,7 @@ class _FormCard extends StatelessWidget {
                 filled: true,
                 fillColor: Colors.white,
                 prefixIcon: const Icon(Icons.work),
+                errorText: fieldErrors['employee_no']?.isNotEmpty == true ? fieldErrors['employee_no'] : null,
               ),
               validator: _validateEmployeeNo,
             ),
@@ -694,6 +737,7 @@ class _FormCard extends StatelessWidget {
                       filled: true,
                       fillColor: Colors.white,
                       prefixIcon: const Icon(Icons.person),
+                      errorText: fieldErrors['first_name']?.isNotEmpty == true ? fieldErrors['first_name'] : null,
                     ),
                     validator: _validateRequiredName,
                   ),
@@ -712,6 +756,7 @@ class _FormCard extends StatelessWidget {
                       filled: true,
                       fillColor: Colors.white,
                       prefixIcon: const Icon(Icons.person_outline),
+                      errorText: fieldErrors['last_name']?.isNotEmpty == true ? fieldErrors['last_name'] : null,
                     ),
                     validator: _validateRequiredName,
                   ),
@@ -898,6 +943,7 @@ class _FormCard extends StatelessWidget {
                       filled: true,
                       fillColor: Colors.white,
                       prefixIcon: const Icon(Icons.phone),
+                      errorText: fieldErrors['mobile_no']?.isNotEmpty == true ? fieldErrors['mobile_no'] : null,
                     ),
                     keyboardType: TextInputType.phone,
                     validator: _validatePhone,
@@ -916,6 +962,7 @@ class _FormCard extends StatelessWidget {
                       filled: true,
                       fillColor: Colors.white,
                       prefixIcon: const Icon(Icons.email),
+                      errorText: fieldErrors['email']?.isNotEmpty == true ? fieldErrors['email'] : null,
                     ),
                     keyboardType: TextInputType.emailAddress,
                     validator: _validateEmail,
@@ -1020,7 +1067,7 @@ class _FormCard extends StatelessWidget {
                     child: TextFormField(
                       controller: classTeacherSectionController,
                       decoration: InputDecoration(
-                        labelText: 'Section *',
+                        labelText: 'Section (optional)',
                         hintText: 'e.g. A',
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
@@ -1028,17 +1075,14 @@ class _FormCard extends StatelessWidget {
                         filled: true,
                         fillColor: Colors.white,
                         prefixIcon: const Icon(Icons.star),
+                        errorText: fieldErrors['class_teacher_section']?.isNotEmpty == true ? fieldErrors['class_teacher_section'] : null,
                       ),
                       textCapitalization: TextCapitalization.characters,
                       inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
+                        FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9]')),
+                        _CapitalizeFirstFormatter(),
                       ],
-                      validator: (value) {
-                        if (isClassTeacher && (value == null || value.trim().isEmpty)) {
-                          return 'Required';
-                        }
-                        return null;
-                      },
+                      validator: (_) => null,
                     ),
                   ),
                 ],
@@ -1075,6 +1119,7 @@ class _FormCard extends StatelessWidget {
                   filled: true,
                   fillColor: Colors.white,
                   prefixIcon: const Icon(Icons.emergency),
+                  errorText: fieldErrors['emergency_contact']?.isNotEmpty == true ? fieldErrors['emergency_contact'] : null,
                 ),
               keyboardType: TextInputType.phone,
               validator: _validatePhone,
@@ -1085,8 +1130,17 @@ class _FormCard extends StatelessWidget {
               children: [
                 ElevatedButton.icon(
                   onPressed: isSubmitting ? null : onSubmit,
-                  icon: const Icon(Icons.save),
-                  label: const Text('Update Teacher'),
+                  icon: isSubmitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Icon(Icons.save),
+                  label: Text(isSubmitting ? 'Updating...' : 'Update Teacher'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF667EEA),
                     foregroundColor: Colors.white,
@@ -1249,11 +1303,13 @@ class _LoadingBanner extends StatelessWidget {
 class _PhotoUpload extends StatelessWidget {
   final LinearGradient gradient;
   final Uint8List? photoBytes;
+  final String? profilePhotoUrl;
   final Future<void> Function() onPickPhoto;
 
   const _PhotoUpload({
     required this.gradient,
     required this.photoBytes,
+    this.profilePhotoUrl,
     required this.onPickPhoto,
   });
 
@@ -1273,6 +1329,26 @@ class _PhotoUpload extends StatelessWidget {
                   width: 120,
                   height: 120,
                   fit: BoxFit.cover,
+                ),
+              )
+            else if (profilePhotoUrl != null && profilePhotoUrl!.trim().isNotEmpty)
+              ClipOval(
+                child: Image.network(
+                  profilePhotoUrl!,
+                  width: 120,
+                  height: 120,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 120,
+                    height: 120,
+                    decoration: BoxDecoration(
+                      gradient: gradient,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Center(
+                      child: Icon(Icons.photo_camera, color: Colors.white, size: 40),
+                    ),
+                  ),
                 ),
               )
             else
@@ -1437,3 +1513,20 @@ String? _validateEmployeeNo(String? value) {
   return null;
 }
 
+/// Ensures the first character of the section field is uppercase.
+class _CapitalizeFirstFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.isEmpty) return newValue;
+    final t = newValue.text;
+    final capped = t[0].toUpperCase() + t.substring(1);
+    if (capped == t) return newValue;
+    return TextEditingValue(
+      text: capped,
+      selection: TextSelection.collapsed(offset: capped.length),
+    );
+  }
+}

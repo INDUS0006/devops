@@ -7,6 +7,7 @@ import 'package:core/utils/capitalization_formatters.dart';
 import 'package:intl/intl.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/validation_errors.dart';
 import 'dashboard.dart';
 import 'fees.dart';
 
@@ -77,6 +78,8 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
   bool _showSuccess = false;
   bool _showError = false;
   String _errorMessage = '';
+  Map<String, String> _formFieldErrors = {};
+  String? _formErrorSummary;
 
   TeacherPreviewData get _previewData => TeacherPreviewData(
         employeeNo: _employeeNoController.text,
@@ -287,7 +290,8 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
           teacherData['class_teacher_class'] = _classTeacherClass;
         }
         if (_classTeacherSectionController.text.trim().isNotEmpty) {
-          teacherData['class_teacher_section'] = _classTeacherSectionController.text.trim();
+          final s = _classTeacherSectionController.text.trim();
+          teacherData['class_teacher_section'] = s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
         }
       }
 
@@ -321,21 +325,19 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
           : await apiService.post(Endpoints.teachers, body: teacherData);
       
       if (!response.success) {
-        // Get detailed error message from response
-        String errorMessage = 'Failed to create teacher';
-        if (response.data is Map) {
-          final errorData = response.data as Map<String, dynamic>;
-          if (errorData.containsKey('detail')) {
-            errorMessage = errorData['detail'].toString();
-          } else if (errorData.isNotEmpty) {
-            // Format validation errors
-            final errors = errorData.entries.map((e) => '${e.key}: ${e.value}').join(', ');
-            errorMessage = 'Validation errors: $errors';
-          }
-        } else if (response.error != null) {
-          errorMessage = response.error!;
-        }
-        throw Exception(errorMessage);
+        final parsed = parseValidationErrors(
+          data: response.data,
+          errorMessage: response.error,
+        );
+        if (!mounted) return;
+        setState(() {
+          _isSubmitting = false;
+          _formFieldErrors = parsed.fieldErrors;
+          _formErrorSummary = parsed.generalMessage;
+          _showError = true;
+          _errorMessage = parsed.generalMessage;
+        });
+        return;
       }
       
       final responseData = response.data as Map<String, dynamic>? ?? {};
@@ -347,6 +349,8 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
         _showSuccess = true;
         _showError = false;
         _errorMessage = '';
+        _formFieldErrors = {};
+        _formErrorSummary = null;
       });
       
       await Future<void>.delayed(const Duration(seconds: 2));
@@ -359,6 +363,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
         _showSuccess = false;
         _showError = true;
         _errorMessage = e.toString();
+        _formErrorSummary = e.toString();
       });
     }
   }
@@ -627,8 +632,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                               ),
                             if (_showError)
                               _MessageBanner.error(
-                                message:
-                                    _errorMessage.isNotEmpty ? _errorMessage : '❌ Error adding teacher. Please try again.',
+                                message: _formErrorSummary ?? (_errorMessage.isNotEmpty ? _errorMessage : '❌ Error adding teacher. Please try again.'),
                               ),
                             if (_isSubmitting)
                               const Padding(
@@ -665,6 +669,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           inputFormatters: [UpperCaseTextFormatter()],
                                           decoration: _inputDecoration(
                                             hint: 'e.g., EMP-123456',
+                                            errorText: _formFieldErrors['employee_no']?.isNotEmpty == true ? _formFieldErrors['employee_no'] : null,
                                           ),
                                           validator: _validateEmployeeNo,
                                         ),
@@ -682,6 +687,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           inputFormatters: [CapitalizeWordsInputFormatter()],
                                           decoration: _inputDecoration(
                                             hint: "Enter teacher's first name",
+                                            errorText: _formFieldErrors['first_name']?.isNotEmpty == true ? _formFieldErrors['first_name'] : null,
                                           ),
                                           validator: _validateRequiredName,
                                         ),
@@ -699,6 +705,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           inputFormatters: [CapitalizeWordsInputFormatter()],
                                           decoration: _inputDecoration(
                                             hint: "Enter teacher's last name",
+                                            errorText: _formFieldErrors['last_name']?.isNotEmpty == true ? _formFieldErrors['last_name'] : null,
                                           ),
                                           validator: _validateRequiredName,
                                         ),
@@ -894,16 +901,12 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                                       child: TextFormField(
                                                         controller: _classTeacherSectionController,
                                                         textCapitalization: TextCapitalization.characters,
-                                                        inputFormatters: [UpperCaseTextFormatter()],
+                                                        inputFormatters: [CapitalizeFirstLetterFormatter()],
                                                         decoration: _inputDecoration(
-                                                          hint: 'Section (e.g. A)',
+                                                          hint: 'Section (optional, e.g. A)',
+                                                          errorText: _formFieldErrors['class_teacher_section']?.isNotEmpty == true ? _formFieldErrors['class_teacher_section'] : null,
                                                         ),
-                                                        validator: (value) {
-                                                          if (_isClassTeacher && (value == null || value.trim().isEmpty)) {
-                                                            return 'Required';
-                                                          }
-                                                          return null;
-                                                        },
+                                                        validator: (_) => null,
                                                       ),
                                                     ),
                                                   ],
@@ -925,6 +928,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           decoration: _inputDecoration(
                                             hint: 'Enter 10-digit mobile number',
                                             prefixText: '+91 ',
+                                            errorText: _formFieldErrors['mobile_no']?.isNotEmpty == true ? _formFieldErrors['mobile_no'] : null,
                                           ),
                                           validator: _validatePhone,
                                         ),
@@ -942,6 +946,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           decoration: _inputDecoration(
                                             hint: 'Enter email address',
                                             helperText: 'e.g., name@example.com',
+                                            errorText: _formFieldErrors['email']?.isNotEmpty == true ? _formFieldErrors['email'] : null,
                                           ),
                                           validator: _validateEmail,
                                         ),
@@ -1244,11 +1249,12 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
     return null;
   }
 
-  InputDecoration _inputDecoration({required String hint, String? prefixText, String? helperText}) {
+  InputDecoration _inputDecoration({required String hint, String? prefixText, String? helperText, String? errorText}) {
     return InputDecoration(
       hintText: hint,
       prefixText: prefixText,
       helperText: helperText,
+      errorText: errorText,
       filled: true,
       fillColor: Colors.white,
       border: OutlineInputBorder(

@@ -20,6 +20,7 @@ import 'gallery.dart';
 import 'calendar.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/validation_errors.dart';
 import 'admissions_form.dart';
 
 // --- Data Model (Enhanced from Block 2) ---
@@ -164,6 +165,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
   bool _isSubmitting = false;
   bool _isLoading = false;
   final ApiService _apiService = ApiService();
+  /// Notifier so the edit dialog's button can show loading (dialog doesn't rebuild with parent setState)
+  ValueNotifier<bool>? _editSubmittingNotifier;
   
   // Pending edit arguments from navigation
   Map<String, dynamic>? _pendingEditArgs;
@@ -172,7 +175,10 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
   Admission? _editingAdmission; // Track if we are editing
   int _formResetCounter = 0; // For resetting the form after success
   bool _isDisposed = false;
-  
+  bool _isUpdatingStatus = false;
+  Map<String, String> _formFieldErrors = {};
+  String? _formErrorSummary;
+
   // -- Helper Widgets --
 
   Widget _buildUserInfo() {
@@ -426,7 +432,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     if (_pendingEditArgs == null) return;
     
     final studentId = _pendingEditArgs!['studentId'] as String?;
-    final dbId = _pendingEditArgs!['dbId'] as int?;
+    final dbId = _pendingEditArgs!['dbId'] as Object?; // String (email) or int from different sources
     
     if (studentId == null && dbId == null) return;
     
@@ -469,10 +475,15 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     // just show the dialog.
 
 
+    _editSubmittingNotifier = ValueNotifier<bool>(false);
+    final notifier = _editSubmittingNotifier!;
+
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => Dialog(
+      builder: (dialogContext) => ValueListenableBuilder<bool>(
+        valueListenable: notifier,
+        builder: (context, isSubmitting, _) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Container(
           constraints: const BoxConstraints(maxWidth: 900, maxHeight: 800),
@@ -502,11 +513,13 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                     ),
                     IconButton(
                       icon: const Icon(Icons.close, color: Colors.white),
-                      onPressed: () {
-                        _editingAdmission = null;
-                        _clearForm();
-                        Navigator.pop(dialogContext);
-                      },
+                      onPressed: isSubmitting
+                          ? null
+                          : () {
+                              _editingAdmission = null;
+                              _clearForm();
+                              Navigator.pop(dialogContext);
+                            },
                     ),
                   ],
                 ),
@@ -517,8 +530,10 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                   padding: const EdgeInsets.all(20),
                   child: AdmissionForm(
                     initialData: admission,
-                    isSubmitting: _isSubmitting,
-                    submitLabel: 'Update Admission',
+                    isSubmitting: isSubmitting,
+                    submitLabel: 'Update Application',
+                    fieldErrors: _formFieldErrors,
+                    formErrorSummary: _formErrorSummary,
                     onSubmit: (data, photoBytes) => _handleFormSubmit(data, photoBytes, isUpdate: true, admissionId: admission.studentId, dialogContext: dialogContext),
                   ),
                 ),
@@ -544,7 +559,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                    mainAxisAlignment: MainAxisAlignment.end,
                    children: [
                      TextButton(
-                       onPressed: () => Navigator.pop(dialogContext),
+                       onPressed: isSubmitting ? null : () => Navigator.pop(dialogContext),
                        child: const Text('Cancel'),
                      ),
                    ],
@@ -552,6 +567,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -561,6 +577,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     setState(() {
       _editingAdmission = null;
       _pendingEditArgs = null;
+      _formFieldErrors = {};
+      _formErrorSummary = null;
       _formResetCounter++;
     });
   }
@@ -592,9 +610,13 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
 
   Future<void> _handleFormSubmit(Map<String, dynamic> data, Uint8List? photoBytes, {bool isUpdate = false, String? admissionId, BuildContext? dialogContext}) async {
     if (!mounted || _isDisposed) return;
-    
+    if (isUpdate) {
+      _editSubmittingNotifier?.value = true;
+    }
     setState(() {
       _isSubmitting = true;
+      _formFieldErrors = {};
+      _formErrorSummary = null;
     });
 
     try {
@@ -602,12 +624,19 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
         
         if (isUpdate) {
              final url = '${Endpoints.admissions}$admissionId/';
+             // For PATCH, send only non-null values so backend partial update works and we don't trigger validation errors
+             final Map<String, dynamic> updatePayload = {};
+             data.forEach((key, value) {
+               if (value != null) {
+                 updatePayload[key] = value is DateTime
+                     ? value.toIso8601String().split('T').first
+                     : value;
+               }
+             });
              if (photoBytes != null) {
                   final stringFields = <String, String>{};
-                  data.forEach((key, value) {
-                    if (value != null) {
-                      stringFields[key] = value.toString();
-                    }
+                  updatePayload.forEach((key, value) {
+                    stringFields[key] = value.toString();
                   });
                   response = await _apiService.uploadFile(
                     url,
@@ -618,7 +647,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                     additionalFields: stringFields,
                   );
              } else {
-                 response = await _apiService.patch(url, body: data);
+                 response = await _apiService.patch(url, body: updatePayload);
              }
              
         } else {
@@ -647,13 +676,25 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
         if (!mounted || _isDisposed) return;
         
         if (response.success) {
-            
+            if (mounted) setState(() { _formFieldErrors = {}; _formErrorSummary = null; });
             if (isUpdate) {
-                 if (mounted) {
-                     ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text("Admission updated successfully"), backgroundColor: Colors.green),
+                 if (mounted && dialogContext != null) {
+                     _editSubmittingNotifier?.value = false;
+                     Navigator.pop(dialogContext); // Close edit dialog first so success dialog is on top
+                     await showDialog<void>(
+                       context: context,
+                       barrierDismissible: false,
+                       builder: (ctx) => AlertDialog(
+                         title: const Text('Success'),
+                         content: const Text('Admission updated successfully.'),
+                         actions: [
+                           TextButton(
+                             onPressed: () => Navigator.pop(ctx),
+                             child: const Text('OK'),
+                           ),
+                         ],
+                       ),
                      );
-                     Navigator.pop(dialogContext ?? context); // Close dialog using specific context if available
                  }
             } else {
                 if (mounted) {
@@ -665,10 +706,22 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
             }
             _loadAdmissions();
         } else {
+            final parsed = parseValidationErrors(
+              data: response.data,
+              errorMessage: response.error,
+            );
             if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text("Error: ${response.error ?? 'Unknown error'}"), backgroundColor: Colors.red),
-                );
+              setState(() {
+                _formFieldErrors = parsed.fieldErrors;
+                _formErrorSummary = parsed.generalMessage;
+              });
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(parsed.generalMessage),
+                  backgroundColor: Colors.red,
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
             }
         }
 
@@ -679,6 +732,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
             );
         }
     } finally {
+        _editSubmittingNotifier?.value = false;
         if (mounted) {
             setState(() {
                 _isSubmitting = false;
@@ -746,19 +800,57 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
 
   Future<void> _changeStatus(int id, String newStatus) async {
     if (!mounted || _isDisposed) return;
-    try {
-      final index = _allAdmissions.indexWhere((a) => a.id == id);
-      if (index == -1) return;
+    final index = _allAdmissions.indexWhere((a) => a.id == id);
+    if (index == -1) return;
+    final admission = _allAdmissions[index];
 
-      final admission = _allAdmissions[index];
-      
+    // Prevent double-approve: if already in target status, show message once and return
+    if (admission.status == newStatus) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(newStatus == 'Approved' ? 'Already approved.' : 'Status is already $newStatus.'),
+            backgroundColor: Colors.orange,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() => _isUpdatingStatus = true);
+    if (mounted) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              ),
+              const SizedBox(width: 16),
+              Text('Updating status to $newStatus...'),
+            ],
+          ),
+          backgroundColor: const Color(0xFF667EEA),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 30),
+        ),
+      );
+    }
+    try {
       // student_id is required - if missing, show error
       if (admission.studentId == null || admission.studentId!.isEmpty) {
         if (mounted) {
+          setState(() => _isUpdatingStatus = false);
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text('Error: Admission missing student ID'),
               backgroundColor: Colors.red,
+              behavior: SnackBarBehavior.floating,
             ),
           );
         }
@@ -795,89 +887,59 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
       if (!mounted || _isDisposed) return;
 
       if (response.success && response.data != null) {
-        // If status is Approved, create Student record
-        if (newStatus == 'Approved') {
-          try {
-            // Get admission data to create student
-            final admissionData = response.data as Map<String, dynamic>;
-            
-            // Prepare student data from admission
-            final studentData = {
-              'admission_no': admissionNumber ?? admissionData['admission_number'] ?? 'ADM-${DateTime.now().millisecondsSinceEpoch}',
-              'first_name': admission.studentName.split(' ').first,
-              'last_name': admission.studentName.split(' ').length > 1 
-                  ? admission.studentName.split(' ').sublist(1).join(' ')
-                  : null,
-              'date_of_birth': DateFormat('yyyy-MM-dd').format(admission.dateOfBirth),
-              'gender': admission.gender,
-              'address': admission.address,
-              'email': admission.email,
-              'parent_name': admission.parentName,
-              'applying_class': admission.applyingClass,
-              'section': admission.section,
-              if (admission.parentPhone != null)
-                'parent_phone': admission.parentPhone,
-              if (admission.emergencyContact != null)
-                'emergency_contact': admission.emergencyContact,
-              'is_active': true,
-              if (admissionData['blood_group'] != null)
-                'blood_group': admissionData['blood_group'],
-              if (admissionData['medical_information'] != null)
-                'medical_information': admissionData['medical_information'],
-            };
+        // Backend saves the student to the students table when status is set to Approved
+        // (create_student_from_admission() runs on the server). No separate frontend POST needed.
+        final body = response.data as Map<String, dynamic>;
+        final innerData = body['data'] is Map ? body['data'] as Map<String, dynamic> : body;
+        final createdStudent = innerData['created_student'];
+        final message = body['message'] != null
+            ? body['message'] as String
+            : (newStatus == 'Approved'
+                ? (createdStudent != null ? 'Approved and student saved to students table.' : 'Status updated to Approved.')
+                : 'Status updated to $newStatus successfully.');
 
-            // Call backend API to create student
-            await _apiService.post(
-              Endpoints.students,
-              body: studentData,
-            );
-            if (!mounted || _isDisposed) return;
-          } catch (e) {
-            print('Error creating student: $e');
-            // Continue even if student creation fails
-          }
-        }
-
-        // Reload admissions to get updated data from server
         await _loadAdmissions();
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(newStatus == 'Approved' 
-                  ? 'Status updated and student created successfully!'
-                  : 'Status updated to $newStatus successfully!'),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
+        if (!mounted || _isDisposed) return;
+        setState(() => _isUpdatingStatus = false);
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(message),
+            backgroundColor: Colors.green,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       } else {
-        // Handle error
-        String errorMessage = 'Failed to update status. Please try again.';
+        String errorMessage = response.error ?? 'Failed to update status. Please try again.';
         if (response.data != null && response.data is Map) {
           final errorData = response.data as Map<String, dynamic>;
-          errorMessage = errorData['message'] ?? 
-                        errorData['error'] ?? 
-                        errorMessage;
-        } else if (response.error != null) {
-          errorMessage = response.error!;
+          errorMessage = errorData['detail']?.toString() ??
+              errorData['message']?.toString() ??
+              errorData['error']?.toString() ??
+              errorMessage;
         }
 
         if (mounted) {
+          setState(() => _isUpdatingStatus = false);
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(errorMessage),
               backgroundColor: Colors.red,
+              behavior: SnackBarBehavior.floating,
             ),
           );
         }
       }
     } catch (e) {
       if (mounted) {
+        setState(() => _isUpdatingStatus = false);
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Error updating status: ${e.toString()}'),
             backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
           ),
         );
       }
@@ -901,20 +963,22 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
 
           // --- Main Content ---
           Expanded(
-            child: Container(
-              color: const Color(0xFFF5F6FA),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header
-                    _buildHeader(),
-                    const SizedBox(height: 30),
+            child: Stack(
+              children: [
+                Container(
+                  color: const Color(0xFFF5F6FA),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Header
+                        _buildHeader(),
+                        const SizedBox(height: 30),
 
-                    // Stats
-                    _buildStatsOverview(),
-                    const SizedBox(height: 30),
+                        // Stats
+                        _buildStatsOverview(),
+                        const SizedBox(height: 30),
 
                     // Form and Grid Area
                     LayoutBuilder(builder: (context, constraints) {
@@ -926,10 +990,11 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                             _buildSectionTitle("➕", "New Admission Application"),
                             const SizedBox(height: 15),
                             AdmissionForm(
-                              // Key added from origin/sunny to ensure form resets correctly
                               key: ValueKey('admission_form_$_formResetCounter'),
                               isSubmitting: _isSubmitting,
                               submitLabel: 'Submit Admission',
+                              fieldErrors: _formFieldErrors,
+                              formErrorSummary: _formErrorSummary,
                               onSubmit: (data, photoBytes) => _handleFormSubmit(data, photoBytes, isUpdate: false),
                             ),
                             const SizedBox(height: 30),
@@ -953,10 +1018,33 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                   ],
                 ),
               ),
+            ),  // first child of Stack (Container) 
+                if (_isUpdatingStatus)
+                  Positioned.fill(
+                    child: Container(
+                      color: Colors.black26,
+                      child: const Center(
+                        child: Card(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CircularProgressIndicator(color: Color(0xFF667EEA)),
+                                SizedBox(height: 16),
+                                Text('Updating status...', style: TextStyle(fontSize: 16)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
     );
   }
 
@@ -1616,10 +1704,12 @@ class _AdmissionCard extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                _DetailRow(label: "👤 Parent", value: admission.parentName),
-                _DetailRow(label: "📚 Class", value: admission.applyingClass),
+                _DetailRow(label: "👤 Father Name", value: (admission.fatherName == null || admission.fatherName!.trim().isEmpty) ? '-' : admission.fatherName!),
+                _DetailRow(label: "👤 Mother Name", value: (admission.motherName == null || admission.motherName!.trim().isEmpty) ? '-' : admission.motherName!),
+                _DetailRow(label: "📚 Class", value: admission.applyingClass.isEmpty ? '-' : admission.applyingClass),
+                _DetailRow(label: "📋 Section", value: (admission.section == null || admission.section!.trim().isEmpty) ? '-' : admission.section!),
                 _DetailRow(label: "📅 DOB", value: DateFormat('MMM dd, yyyy').format(admission.dateOfBirth)),
-                _DetailRow(label: "🏷️ Category", value: admission.category),
+                _DetailRow(label: "🏷️ Category", value: admission.category.isEmpty ? '-' : admission.category),
               ],
             ),
           ),
@@ -1662,61 +1752,78 @@ class _DetailRow extends StatelessWidget {
   const _DetailRow({required this.label, required this.value});
   @override
   Widget build(BuildContext context) {
+    final displayValue = value.trim().isEmpty ? '-' : value;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: const TextStyle(color: Color(0xFF666666), fontWeight: FontWeight.w500, fontSize: 13)),
-        Text(value, style: const TextStyle(color: Color(0xFF333333), fontWeight: FontWeight.w600, fontSize: 13)),
+        Text(displayValue, style: const TextStyle(color: Color(0xFF333333), fontWeight: FontWeight.w600, fontSize: 13)),
       ],
     );
   }
+}
+
+String _detailValue(String? v) {
+  if (v == null || v.trim().isEmpty) return '-';
+  return v.trim();
 }
 
 class _AdmissionDetailDialog extends StatelessWidget {
   final Admission admission;
   const _AdmissionDetailDialog({required this.admission});
 
+  // Labels: darker purple-grey for clear visibility on light background
+  static const Color _labelColor = Color(0xFF5C5270);
+  static const Color _valueColor = Color(0xFF3D3552);
+  static const Color _panelBg = Color(0xFFF5F0FC);
+
   @override
   Widget build(BuildContext context) {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      backgroundColor: _panelBg,
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 600),
-        padding: const EdgeInsets.all(24),
+        constraints: const BoxConstraints(maxWidth: 560),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
         child: SingleChildScrollView(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Admission Details', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                  IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+                  Text('Admission Details', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: _valueColor)),
+                  IconButton(icon: Icon(Icons.close, color: _valueColor), onPressed: () => Navigator.pop(context)),
                 ],
               ),
-              const Divider(),
               const SizedBox(height: 16),
-              if (admission.studentId != null) _DetailItem('Student ID', admission.studentId!),
-              if (admission.admissionNumber != null) _DetailItem('Admission Number', admission.admissionNumber!),
-              _DetailItem('Student Name', admission.studentName),
-              if (admission.fatherName != null) _DetailItem('Father Name', admission.fatherName!),
-              if (admission.motherName != null) _DetailItem('Mother Name', admission.motherName!),
-              if (admission.guardianName != null) _DetailItem('Guardian Name', admission.guardianName!),
-              if (admission.fatherPhone != null) _DetailItem('Father Phone', admission.fatherPhone!),
-              if (admission.motherPhone != null) _DetailItem('Mother Phone', admission.motherPhone!),
-              _DetailItem('Date of Birth', DateFormat('MMM dd, yyyy').format(admission.dateOfBirth)),
-              _DetailItem('Gender', admission.gender),
-              if (admission.bloodGroup != null) _DetailItem('Blood Group', admission.bloodGroup!),
-              _DetailItem('Applying for Class', admission.applyingClass),
-              if (admission.email != null) _DetailItem('Email', admission.email!),
-              _DetailItem('Address', admission.address),
-              if (admission.emergencyContact != null) _DetailItem('Emergency Contact', admission.emergencyContact!),
-              if (admission.medicalInformation != null) _DetailItem('Medical Information', admission.medicalInformation!),
-              _DetailItem('Category', admission.category),
-              _DetailItem('Status', admission.status),
-              if (admission.previousSchool != null) _DetailItem('Previous School', admission.previousSchool!),
-              if (admission.remarks != null) _DetailItem('Remarks', admission.remarks!),
+              // Top row: Student ID, Admission Number (no panel)
+              _DetailItem(label: 'Student ID', value: _detailValue(admission.studentId), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Admission Number', value: _detailValue(admission.admissionNumber), labelColor: _labelColor, valueColor: _valueColor),
+              const SizedBox(height: 12),
+              // Main block: student and parent details (matching image order)
+              _DetailItem(label: 'Student Name', value: _detailValue(admission.studentName), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Father Name', value: _detailValue(admission.fatherName), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Mother Name', value: _detailValue(admission.motherName), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Father Phone', value: _detailValue(admission.fatherPhone), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Mother Phone', value: _detailValue(admission.motherPhone), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Date of Birth', value: DateFormat('MMM d, yyyy').format(admission.dateOfBirth), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Gender', value: _detailValue(admission.gender), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Blood Group', value: _detailValue(admission.bloodGroup), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Applying for Class', value: _detailValue(admission.applyingClass), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Section', value: _detailValue(admission.section), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Email', value: _detailValue(admission.email), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Address', value: _detailValue(admission.address), labelColor: _labelColor, valueColor: _valueColor),
+              const SizedBox(height: 12),
+              // Extra fields (collapsed style)
+              _DetailItem(label: 'Guardian Name', value: _detailValue(admission.guardianName), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Emergency Contact', value: _detailValue(admission.emergencyContact), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Medical Information', value: _detailValue(admission.medicalInformation), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Category', value: _detailValue(admission.category), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Status', value: admission.status, labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Previous School', value: _detailValue(admission.previousSchool), labelColor: _labelColor, valueColor: _valueColor),
+              _DetailItem(label: 'Remarks', value: _detailValue(admission.remarks), labelColor: _labelColor, valueColor: _valueColor),
             ],
           ),
         ),
@@ -1728,16 +1835,25 @@ class _AdmissionDetailDialog extends StatelessWidget {
 class _DetailItem extends StatelessWidget {
   final String label;
   final String value;
-  const _DetailItem(this.label, this.value);
+  final Color labelColor;
+  final Color valueColor;
+  const _DetailItem({required this.label, required this.value, required this.labelColor, required this.valueColor});
   @override
   Widget build(BuildContext context) {
+    final displayValue = value.trim().isEmpty ? '-' : value;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 140, child: Text(label, style: TextStyle(color: Colors.grey[600], fontWeight: FontWeight.w500))),
-          Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w600))),
+          SizedBox(
+            width: 155,
+            child: Text(label, style: TextStyle(color: labelColor, fontWeight: FontWeight.w600, fontSize: 13)),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(displayValue, style: TextStyle(color: valueColor, fontWeight: FontWeight.w600, fontSize: 13), textAlign: TextAlign.right),
+          ),
         ],
       ),
     );

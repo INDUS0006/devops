@@ -31,6 +31,9 @@ class Teacher {
   final String emergencyContact;
   final String status;
   final String? profilePhotoUrl;
+  final String? dob;
+  final String? gender;
+  final String? bloodGroup;
 
   Teacher({
     required this.employeeNo,
@@ -52,6 +55,9 @@ class Teacher {
     this.profilePhotoUrl,
     this.classTeacherClass,
     this.classTeacherSection,
+    this.dob,
+    this.gender,
+    this.bloodGroup,
   });
 
   // Factory constructor to parse from JSON (database response)
@@ -94,12 +100,23 @@ class Teacher {
       emergencyContact: json['emergency_contact'] as String? ?? '',
       status: json['is_active'] == true ? 'Active' : 'Inactive',
       profilePhotoUrl: profilePhotoUrl,
+      dob: json['dob'] != null ? (json['dob'] is String ? json['dob'] as String : (json['dob'] as dynamic).toString()) : null,
+      gender: json['gender'] as String?,
+      bloodGroup: json['blood_group'] as String?,
     );
   }
 
   static String _getInitials(String firstName, String lastName) {
     return (firstName.isNotEmpty ? firstName[0] : '') +
         (lastName.isNotEmpty ? lastName[0] : '');
+  }
+
+  /// Display string for class assignment (uses class_teacher or class + section from API).
+  String get classDisplay {
+    if (classTeacher != null && classTeacher!.trim().isNotEmpty) return classTeacher!.trim();
+    final hasClass = (classTeacherClass ?? '').trim().isNotEmpty || (classTeacherSection ?? '').trim().isNotEmpty;
+    if (hasClass) return '${(classTeacherClass ?? '').trim()} ${(classTeacherSection ?? '').trim()}'.trim();
+    return 'No Class Assigned';
   }
 }
 
@@ -178,8 +195,12 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
   int get _totalTeachers => _teachers.length;
   int get _activeTeachers =>
       _teachers.where((teacher) => teacher.status == 'Active').length;
-  int get _classTeachers =>
-      _teachers.where((teacher) => (teacher.classTeacher ?? '').isNotEmpty).length;
+  int get _classTeachers => _teachers.where((teacher) {
+    if ((teacher.classTeacher ?? '').isNotEmpty) return true;
+    return teacher.isClassTeacher &&
+        ((teacher.classTeacherClass ?? '').isNotEmpty ||
+            (teacher.classTeacherSection ?? '').isNotEmpty);
+  }).length;
   double get _avgExperience {
     if (_teachers.isEmpty) return 0.0;
     double total = 0;
@@ -423,7 +444,7 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                                           if (teacher.isClassTeacher &&
                                                               (teacher.classTeacherClass != null ||
                                                                   teacher.classTeacherSection != null)) {
-                                                            return 'Class Teacher: ${teacher.classTeacherClass ?? ''}'.trim();
+                                                            return 'Class Teacher: ${teacher.classDisplay}';
                                                           } else if (teacher.isClassTeacher) {
                                                             return 'Class Teacher: Assigned';
                                                           } else {
@@ -431,10 +452,11 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                                           }
                                                         }(),
                                                         'Class: ${teacher.classTeacherClass ?? "N/A"}',
-                                                        // 'Grade: ${teacher.classTeacherGrade ?? "N/A"}', // Removed
+                                                        'Section: ${teacher.classTeacherSection ?? "N/A"}',
                                                         'Teacher ID: ${teacher.employeeNo}',
                                                         if (teacher.subjects.isNotEmpty) 'Subjects: ${teacher.subjects.join(', ')}',
                                                         if (teacher.qualifications.isNotEmpty) 'Qualifications: ${teacher.qualifications}',
+                                                        if (teacher.specializations.isNotEmpty) 'Subject Specialization: ${teacher.specializations}',
                                                       ],
                                                     ),
                                                     const SizedBox(height: 16),
@@ -443,14 +465,14 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                                       lines: [
                                                         'Email: ${teacher.email}',
                                                         'Phone: ${teacher.phone}',
-                                                        'Address: ${teacher.address}',
+                                                        'Address: ${teacher.address.isNotEmpty ? teacher.address : "—"}',
                                                       ],
                                                     ),
                                                     const SizedBox(height: 16),
                                                     _DetailCard(
-                                                      title: 'Parent Information',
+                                                      title: 'Emergency / Other',
                                                       lines: [
-                                                        'Emergency Contact: ${teacher.emergencyContact}',
+                                                        'Emergency Contact: ${teacher.emergencyContact.isNotEmpty ? teacher.emergencyContact : "—"}',
                                                       ],
                                                     ),
                                                     const SizedBox(height: 16),
@@ -458,15 +480,29 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                                       title: 'Professional Details',
                                                       lines: [
                                                         'Experience: ${(double.tryParse(teacher.experience.toString()) ?? 0).toStringAsFixed(0)} years',
-                                                        'Joining Date: ${teacher.joiningDate}',
+                                                        'Joining Date: ${teacher.joiningDate.isNotEmpty ? teacher.joiningDate : "—"}',
                                                       ],
                                                     ),
-                                                    const SizedBox(height: 16),
-                                                    if (teacher.specializations.isNotEmpty)
+                                                    if (teacher.dob?.trim().isNotEmpty == true ||
+                                                        teacher.gender?.trim().isNotEmpty == true ||
+                                                        teacher.bloodGroup?.trim().isNotEmpty == true) ...[
+                                                      const SizedBox(height: 16),
+                                                      _DetailCard(
+                                                        title: 'Personal Details',
+                                                        lines: [
+                                                          if (teacher.dob?.trim().isNotEmpty == true) 'Date of Birth: ${teacher.dob}',
+                                                          if (teacher.gender?.trim().isNotEmpty == true) 'Gender: ${teacher.gender}',
+                                                          if (teacher.bloodGroup?.trim().isNotEmpty == true) 'Blood Group: ${teacher.bloodGroup}',
+                                                        ],
+                                                      ),
+                                                    ],
+                                                    if (teacher.specializations.isNotEmpty && !(teacher.qualifications.isNotEmpty)) ...[
+                                                      const SizedBox(height: 16),
                                                       _DetailCard(
                                                         title: 'Specializations',
                                                         lines: [teacher.specializations],
                                                       ),
+                                                    ],
                                                   ],
                                                 )
                                               : Column(
@@ -476,9 +512,11 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                                       title: 'Academic Information',
                                                       lines: [
                                                         'Class: ${teacher.classTeacherClass ?? "N/A"}',
-                                                        // 'Grade: ${teacher.classTeacherGrade ?? "N/A"}', // Removed
+                                                        'Section: ${teacher.classTeacherSection ?? "N/A"}',
                                                         'Teacher ID: ${teacher.employeeNo}',
                                                         if (teacher.subjects.isNotEmpty) 'Subjects: ${teacher.subjects.join(', ')}',
+                                                        if (teacher.qualifications.isNotEmpty) 'Qualifications: ${teacher.qualifications}',
+                                                        if (teacher.specializations.isNotEmpty) 'Subject Specialization: ${teacher.specializations}',
                                                       ],
                                                     ),
                                                     const SizedBox(height: 16),
@@ -487,16 +525,37 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                                       lines: [
                                                         'Email: ${teacher.email}',
                                                         'Phone: ${teacher.phone}',
-                                                        'Address: ${teacher.address}',
+                                                        'Address: ${teacher.address.isNotEmpty ? teacher.address : "—"}',
                                                       ],
                                                     ),
                                                     const SizedBox(height: 16),
                                                     _DetailCard(
-                                                      title: 'Other Information',
+                                                      title: 'Emergency / Other',
                                                       lines: [
-                                                        'Emergency Contact: ${teacher.emergencyContact}',
+                                                        'Emergency Contact: ${teacher.emergencyContact.isNotEmpty ? teacher.emergencyContact : "—"}',
                                                       ],
                                                     ),
+                                                    const SizedBox(height: 16),
+                                                    _DetailCard(
+                                                      title: 'Professional Details',
+                                                      lines: [
+                                                        'Experience: ${(double.tryParse(teacher.experience.toString()) ?? 0).toStringAsFixed(0)} years',
+                                                        'Joining Date: ${teacher.joiningDate.isNotEmpty ? teacher.joiningDate : "—"}',
+                                                      ],
+                                                    ),
+                                                    if (teacher.dob?.trim().isNotEmpty == true ||
+                                                        teacher.gender?.trim().isNotEmpty == true ||
+                                                        teacher.bloodGroup?.trim().isNotEmpty == true) ...[
+                                                      const SizedBox(height: 16),
+                                                      _DetailCard(
+                                                        title: 'Personal Details',
+                                                        lines: [
+                                                          if (teacher.dob?.trim().isNotEmpty == true) 'Date of Birth: ${teacher.dob}',
+                                                          if (teacher.gender?.trim().isNotEmpty == true) 'Gender: ${teacher.gender}',
+                                                          if (teacher.bloodGroup?.trim().isNotEmpty == true) 'Blood Group: ${teacher.bloodGroup}',
+                                                        ],
+                                                      ),
+                                                    ],
                                                   ],
                                                 ),
                                           ),
@@ -684,7 +743,7 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
           LayoutBuilder(
             builder: (context, constraints) {
               final crossAxisCount = isMobile ? 1 : 4;
-              final childAspectRatio = isMobile ? 3.4 : 1.35;
+              final childAspectRatio = isMobile ? 3.4 : 1.15;
               return GridView.count(
                 crossAxisCount: crossAxisCount,
                 childAspectRatio: childAspectRatio,
@@ -949,7 +1008,7 @@ class _TeacherCardWithHoverState extends State<_TeacherCardWithHover> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${widget.teacher.department} • ${widget.teacher.classTeacher ?? 'No Class Assigned'}',
+                          '${widget.teacher.department} • ${widget.teacher.classDisplay}',
                           style: const TextStyle(
                             color: Color(0xFF666666),
                             fontSize: 13,
@@ -1160,28 +1219,34 @@ class _StatCard extends StatelessWidget {
       elevation: 5,
       shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(icon, style: TextStyle(fontSize: 40, color: color)),
-            const SizedBox(height: 10),
+            Text(icon, style: TextStyle(fontSize: 36, color: color)),
+            const SizedBox(height: 6),
             Text(
               value,
               style: const TextStyle(
-                fontSize: 32,
+                fontSize: 28,
                 fontWeight: FontWeight.bold,
                 color: Color(0xFF333333),
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 4),
             Text(
               label.toUpperCase(),
               textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Color(0xFF666666),
-                fontSize: 12,
-                letterSpacing: 1,
+                fontSize: 11,
+                letterSpacing: 0.8,
                 fontWeight: FontWeight.w600,
               ),
             ),

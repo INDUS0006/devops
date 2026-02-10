@@ -11,7 +11,7 @@ from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.core.mail import send_mail
 import random
-from .models import Role, FCMDevice, UserNotificationSeen
+from .models import Role, FCMDevice, UserNotificationSeen, FinancialDetails
 from .serializers import (
     UserRegistrationSerializer,
     UserLoginSerializer,
@@ -423,6 +423,20 @@ def role_login(request):
             }
             
             backend_role = role_mapping.get(requested_role, requested_role)
+            
+            # Repair null role: if user has no role but is in FinancialDetails, assign financial role
+            if user.role_id is None and backend_role == 'financial':
+                if FinancialDetails.objects.filter(email=user.email).exists():
+                    try:
+                        financial_role = Role.objects.get(name='financial')
+                        user.role = financial_role
+                        user.save(update_fields=['role_id'])
+                        user.refresh_from_db()
+                    except Role.DoesNotExist:
+                        financial_role = Role.objects.create(name='financial', description='Financial Admin')
+                        user.role = financial_role
+                        user.save(update_fields=['role_id'])
+                        user.refresh_from_db()
             
             # Get current role name safely
             current_role_name = None

@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import '../models/examination.dart';
 import 'add_exam_section.dart';
 
+String _capitalizeSectionFirst(String s) {
+  if (s.isEmpty) return s;
+  return s.length == 1 ? s.toUpperCase() : s[0].toUpperCase() + s.substring(1);
+}
+
 class EditExamDialog extends StatefulWidget {
   final Examination exam;
   final Function(int, Map<String, dynamic>) onUpdate;
@@ -41,7 +46,9 @@ class _EditExamDialogState extends State<EditExamDialog> {
     
     _type = e.type;
     _class = e.grade; // e.g., 'class-1'
-    _section = e.section;
+    _section = e.section.trim().isEmpty
+        ? e.section
+        : _capitalizeSectionFirst(e.section.trim());
     _date = e.date;
     _time = e.time;
   }
@@ -89,7 +96,9 @@ class _EditExamDialogState extends State<EditExamDialog> {
         'Exam_Time': '${_time!.hour.toString().padLeft(2, '0')}:${_time!.minute.toString().padLeft(2, '0')}:00',
         'Exam_Subject': _subjectController.text.trim(),
         'Exam_Class': _class,
-        'Exam_Section': _section ?? 'ALL',
+        'Exam_Section': _section != null && _section!.trim().isNotEmpty
+        ? _capitalizeSectionFirst(_section!.trim())
+        : 'ALL',
         'Exam_Duration': int.parse(_durationController.text.trim()),
         'Exam_Marks': int.parse(_marksController.text.trim()),
         'Exam_Description': _descriptionController.text.trim(),

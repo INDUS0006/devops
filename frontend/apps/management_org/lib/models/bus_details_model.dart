@@ -53,6 +53,46 @@ class BusDetails {
     this.updatedAt,
   });
 
+  static List<StopDetails> _parseMorningStops(Map<String, dynamic> json) {
+    final busNumber = json['bus_number']?.toString() ?? '';
+    final list = json['morning_stops'] as List?;
+    if (list == null) return [];
+    return list.map((stop) => StopDetails.fromJson(stop, busNumber)).toList();
+  }
+
+  static List<StopDetails> _parseAfternoonStops(Map<String, dynamic> json) {
+    final busNumber = json['bus_number']?.toString() ?? '';
+    final morningList = json['morning_stops'] as List? ?? [];
+    final afternoonList = json['afternoon_stops'] as List? ?? [];
+    if (afternoonList.isEmpty) return [];
+    final morningStops = morningList.map((stop) => StopDetails.fromJson(stop, busNumber)).toList();
+    final afternoonStops = afternoonList.map((stop) => StopDetails.fromJson(stop, busNumber)).toList();
+    // When an afternoon stop has no students, use the same students as the morning stop at same index
+    return afternoonStops.asMap().entries.map((entry) {
+      final idx = entry.key;
+      final stop = entry.value;
+      if (stop.students.isEmpty && idx < morningStops.length) {
+        final morningStop = morningStops[idx];
+        return StopDetails(
+          stopId: stop.stopId,
+          busNumber: stop.busNumber,
+          stopName: stop.stopName,
+          stopAddress: stop.stopAddress,
+          stopTime: stop.stopTime,
+          routeType: stop.routeType,
+          stopOrder: stop.stopOrder,
+          latitude: stop.latitude,
+          longitude: stop.longitude,
+          students: morningStop.students,
+          studentCount: morningStop.students.length,
+          createdAt: stop.createdAt,
+          updatedAt: stop.updatedAt,
+        );
+      }
+      return stop;
+    }).toList();
+  }
+
   factory BusDetails.fromJson(Map<String, dynamic> json) {
     // Helper function to safely parse numeric values from JSON
     double? parseDouble(dynamic value) {
@@ -97,12 +137,8 @@ class BusDetails {
       afternoonEndTime: json['afternoon_end_time']?.toString() ?? '',
       notes: json['notes']?.toString() ?? '',
       isActive: json['is_active'] ?? false,
-      morningStops: (json['morning_stops'] as List?)
-          ?.map((stop) => StopDetails.fromJson(stop, json['bus_number']?.toString() ?? ''))
-          .toList() ?? [],
-      afternoonStops: (json['afternoon_stops'] as List?)
-          ?.map((stop) => StopDetails.fromJson(stop, json['bus_number']?.toString() ?? ''))
-          .toList() ?? [],
+      morningStops: _parseMorningStops(json),
+      afternoonStops: _parseAfternoonStops(json),
       createdAt: json['created_at'] != null 
           ? DateTime.tryParse(json['created_at'].toString()) 
           : null,

@@ -5,6 +5,7 @@ import 'dashboard.dart';
 import 'fees.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/validation_errors.dart';
 import 'dart:ui';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
@@ -240,8 +241,12 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
         await _loadDepartments();
       } else {
         if (mounted) {
+          final parsed = parseValidationErrors(data: response.data, errorMessage: response.error);
+          final msg = parsed.fieldErrors.isEmpty
+              ? parsed.generalMessage
+              : '${parsed.generalMessage}\n${parsed.fieldErrors.entries.map((e) => '${e.key}: ${e.value}').join('\n')}';
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(response.error ?? 'Failed to add department'), backgroundColor: Colors.red),
+            SnackBar(content: Text(msg), backgroundColor: Colors.red, behavior: SnackBarBehavior.floating),
           );
         }
       }
@@ -270,8 +275,12 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
         await _loadDepartments();
       } else {
         if (mounted) {
+          final parsed = parseValidationErrors(data: response.data, errorMessage: response.error);
+          final msg = parsed.fieldErrors.isEmpty
+              ? parsed.generalMessage
+              : '${parsed.generalMessage}\n${parsed.fieldErrors.entries.map((e) => '${e.key}: ${e.value}').join('\n')}';
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(response.error ?? 'Failed to update department'), backgroundColor: Colors.red),
+            SnackBar(content: Text(msg), backgroundColor: Colors.red, behavior: SnackBarBehavior.floating),
           );
         }
       }

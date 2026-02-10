@@ -549,7 +549,7 @@ class _EditBusPageState extends State<EditBusPage> {
                                       ),
                                       textCapitalization: TextCapitalization.characters,
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) {
+                                        if (value == null || value.trim().isEmpty) {
                                           return 'Please enter bus number';
                                         }
                                         return null;
@@ -568,7 +568,7 @@ class _EditBusPageState extends State<EditBusPage> {
                                         fillColor: Colors.white,
                                         prefixIcon: const Icon(Icons.category),
                                       ),
-                                      initialValue: _busType,
+                                      value: _busType,
                                       items: const [
                                         DropdownMenuItem(
                                             value: 'Mini Bus',
@@ -615,11 +615,15 @@ class _EditBusPageState extends State<EditBusPage> {
                                       ),
                                       keyboardType: TextInputType.number,
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) {
-                                          return 'Please enter capacity';
+                                        if (value == null || value.trim().isEmpty) {
+                                          return 'Please enter passenger capacity';
                                         }
-                                        if (int.tryParse(value) == null) {
+                                        final n = int.tryParse(value.trim());
+                                        if (n == null) {
                                           return 'Please enter a valid number';
+                                        }
+                                        if (n < 1 || n > 200) {
+                                          return 'Capacity must be between 1 and 200';
                                         }
                                         return null;
                                       },
@@ -641,7 +645,7 @@ class _EditBusPageState extends State<EditBusPage> {
                                       ),
                                       textCapitalization: TextCapitalization.characters,
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) {
+                                        if (value == null || value.trim().isEmpty) {
                                           return 'Please enter registration number';
                                         }
                                         return null;
@@ -676,7 +680,7 @@ class _EditBusPageState extends State<EditBusPage> {
                                       ),
                                       textCapitalization: TextCapitalization.words,
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) {
+                                        if (value == null || value.trim().isEmpty) {
                                           return 'Please enter driver name';
                                         }
                                         return null;
@@ -699,11 +703,15 @@ class _EditBusPageState extends State<EditBusPage> {
                                       ),
                                       keyboardType: TextInputType.phone,
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) {
-                                          return 'Please enter driver phone';
+                                        if (value == null || value.trim().isEmpty) {
+                                          return 'Please enter driver phone number';
                                         }
-                                        if (value.length < 10) {
-                                          return 'Please enter a valid phone number';
+                                        final digits = value.replaceAll(RegExp(r'[\s\-+]'), '').replaceAll('91', '');
+                                        if (digits.length < 10) {
+                                          return 'Enter at least 10 digits';
+                                        }
+                                        if (!RegExp(r'^\d+$').hasMatch(digits)) {
+                                          return 'Phone number must contain only digits';
                                         }
                                         return null;
                                       },
@@ -729,7 +737,7 @@ class _EditBusPageState extends State<EditBusPage> {
                                       ),
                                       textCapitalization: TextCapitalization.characters,
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) {
+                                        if (value == null || value.trim().isEmpty) {
                                           return 'Please enter license number';
                                         }
                                         return null;
@@ -751,6 +759,13 @@ class _EditBusPageState extends State<EditBusPage> {
                                         prefixIcon: const Icon(Icons.work_history),
                                       ),
                                       keyboardType: TextInputType.number,
+                                      validator: (value) {
+                                        if (value == null || value.trim().isEmpty) return null;
+                                        final n = int.tryParse(value.trim());
+                                        if (n == null) return 'Enter a valid number';
+                                        if (n < 0 || n > 50) return 'Experience must be 0–50 years';
+                                        return null;
+                                      },
                                     ),
                                   ),
                                 ],
@@ -781,7 +796,7 @@ class _EditBusPageState extends State<EditBusPage> {
                                       ),
                                       textCapitalization: TextCapitalization.words,
                                       validator: (value) {
-                                        if (value == null || value.isEmpty) {
+                                        if (value == null || value.trim().isEmpty) {
                                           return 'Please enter route name';
                                         }
                                         return null;
@@ -793,7 +808,7 @@ class _EditBusPageState extends State<EditBusPage> {
                                     child: TextFormField(
                                       controller: _routeDistanceController,
                                       decoration: InputDecoration(
-                                        labelText: 'Route Distance (km)',
+                                        labelText: 'Route Distance (km) (optional)',
                                         hintText: 'Enter route distance',
                                         border: OutlineInputBorder(
                                           borderRadius: BorderRadius.circular(10),
@@ -805,6 +820,13 @@ class _EditBusPageState extends State<EditBusPage> {
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
                                               decimal: true),
+                                      validator: (value) {
+                                        if (value == null || value.trim().isEmpty) return null;
+                                        final n = double.tryParse(value.trim());
+                                        if (n == null) return 'Enter a valid number';
+                                        if (n < 0) return 'Distance cannot be negative';
+                                        return null;
+                                      },
                                     ),
                                   ),
                                 ],
@@ -1020,7 +1042,7 @@ class _EditBusPageState extends State<EditBusPage> {
                               TextFormField(
                                 controller: _startLocationController,
                                 decoration: InputDecoration(
-                                  labelText: 'Start Location',
+                                  labelText: 'Start Location *',
                                   hintText: 'Enter starting location',
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
@@ -1030,12 +1052,18 @@ class _EditBusPageState extends State<EditBusPage> {
                                   prefixIcon: const Icon(Icons.location_on),
                                 ),
                                 textCapitalization: TextCapitalization.words,
+                                validator: (value) {
+                                  if (value == null || value.trim().isEmpty) {
+                                    return 'Please enter start location';
+                                  }
+                                  return null;
+                                },
                               ),
                               const SizedBox(height: 20),
                               TextFormField(
                                 controller: _endLocationController,
                                 decoration: InputDecoration(
-                                  labelText: 'End Location',
+                                  labelText: 'End Location *',
                                   hintText: 'Enter ending location',
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
@@ -1045,12 +1073,18 @@ class _EditBusPageState extends State<EditBusPage> {
                                   prefixIcon: const Icon(Icons.location_on),
                                 ),
                                 textCapitalization: TextCapitalization.words,
+                                validator: (value) {
+                                  if (value == null || value.trim().isEmpty) {
+                                    return 'Please enter end location';
+                                  }
+                                  return null;
+                                },
                               ),
                               const SizedBox(height: 20),
                               TextFormField(
                                 controller: _notesController,
                                 decoration: InputDecoration(
-                                  labelText: 'Additional Notes',
+                                  labelText: 'Additional Notes (optional)',
                                   hintText: 'Enter any additional notes or comments',
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),

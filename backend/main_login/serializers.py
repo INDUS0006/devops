@@ -5,6 +5,7 @@ from rest_framework import serializers
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.hashers import make_password
+from django.db import IntegrityError
 from .models import User, Role, FinancialDetails
 
 
@@ -30,8 +31,20 @@ class FinancialDetailsSerializer(serializers.ModelSerializer):
         fields = ['id', 'user_id', 'email', 'password', 'password2', 'full_name', 'first_name', 'last_name', 'username', 'phone', 'mobile',
                   'address', 'date_of_birth', 'gender', 'school_id']
         extra_kwargs = {
-            'password': {'write_only': True}
+            'password': {'write_only': True},
+            'date_of_birth': {'required': False, 'allow_null': True},
         }
+
+    def to_internal_value(self, data):
+        """Convert empty strings to None for optional fields so validation doesn't fail."""
+        if not isinstance(data, dict):
+            return super().to_internal_value(data)
+        data = dict(data)
+        if data.get('date_of_birth') == '':
+            data['date_of_birth'] = None
+        if data.get('gender') == '':
+            data['gender'] = None
+        return super().to_internal_value(data)
 
     def get_first_name(self, obj):
         if not obj.full_name:
@@ -50,13 +63,41 @@ class FinancialDetailsSerializer(serializers.ModelSerializer):
         return obj.email.split('@')[0]
     
     def validate_email(self, value):
-        """Check if email already exists"""
-        if FinancialDetails.objects.filter(email=value).exists():
+        """Check if email already exists (exclude current instance on update)"""
+        qs = FinancialDetails.objects.filter(email=value)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
             raise serializers.ValidationError("A financial user with this email already exists. Please use a different email address.")
         return value
+
+    def validate_date_of_birth(self, value):
+        """Allow null/empty for optional date."""
+        if value is None:
+            return None
+        if isinstance(value, str) and value.strip() == '':
+            return None
+        return value
+
+    def validate_phone(self, value):
+        """Validate Indian mobile: country code +91, 10 digits, starting with 6, 7, 8, or 9."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise serializers.ValidationError("Mobile number is required.")
+        raw = value.strip().replace(' ', '').replace('-', '')
+        if raw.startswith('+91'):
+            raw = raw[3:].lstrip()
+        elif raw.startswith('91') and len(raw) > 10:
+            raw = raw[2:].lstrip()
+        if not raw.isdigit():
+            raise serializers.ValidationError("Mobile number must contain only digits.")
+        if len(raw) != 10:
+            raise serializers.ValidationError("Mobile number must be 10 digits (with country code +91).")
+        if raw[0] not in ('6', '7', '8', '9'):
+            raise serializers.ValidationError("Mobile number must start with 6, 7, 8, or 9.")
+        return '+91' + raw
     
     def validate(self, attrs):
-        if attrs['password'] != attrs['password2']:
+        if 'password' in attrs and 'password2' in attrs and attrs['password'] != attrs['password2']:
             raise serializers.ValidationError({"password": "Password fields didn't match."})
         return attrs
     
@@ -74,36 +115,51 @@ class FinancialDetailsSerializer(serializers.ModelSerializer):
         first_name = name_parts[0] if name_parts else ''
         last_name = name_parts[1] if len(name_parts) > 1 else ''
         
-        # Generate username from email
-        username = email.split('@')[0]
-        
-        # 1. Create entry in users table with financial role
+        # Generate username from email; ensure uniqueness to avoid duplicate key
         from .models import User, Role
         
+        username = email.split('@')[0]
+        if User.objects.filter(username=username).exists():
+            raise serializers.ValidationError({
+                'username': 'A user with this username already exists. Please use an email with a different prefix (e.g. vamshi.school@example.com instead of vamshi@example.com).'
+            })
+
+        # 1. Create entry in users table with financial role
         # Get or create financial role
         financial_role, _ = Role.objects.get_or_create(
             name='financial',
             defaults={'description': 'Financial Staff'}
         )
+
+        try:
+            user = User.objects.create_user(
+                email=email,
+                username=username,
+                password=None,  # Auto-generates 6-digit PIN
+                first_name=first_name,
+                last_name=last_name,
+                mobile=validated_data.get('phone', ''),
+                address=validated_data.get('address', ''),
+                date_of_birth=validated_data.get('date_of_birth'),
+                gender=validated_data.get('gender', ''),
+            )
+        except IntegrityError as e:
+            if 'username' in str(e) or 'users_username_key' in str(e):
+                raise serializers.ValidationError({
+                    'username': 'This username is already taken. Please use a different email (username is derived from the part before @).'
+                })
+            if 'email' in str(e):
+                raise serializers.ValidationError({
+                    'email': 'A user with this email already exists.'
+                })
+            raise
         
-        # Create user with temporary PIN first
-        user = User.objects.create_user(
-            email=email,
-            username=username,
-            password=None,  # Auto-generates 6-digit PIN
-            first_name=first_name,
-            last_name=last_name,
-            mobile=validated_data.get('phone', ''),
-            address=validated_data.get('address', ''),
-            date_of_birth=validated_data.get('date_of_birth'),
-            gender=validated_data.get('gender', ''),
-        )
-        
-        # Set role and school_id
+        # Set role and school_id on User (so both User and FinancialDetails get school_id)
         user.role = financial_role
         if school_id:
             User.objects.filter(pk=user.pk).update(school_id=school_id)
             user.refresh_from_db()
+        # validated_data still has school_id for FinancialDetails below
         
         # Set the actual password
         if len(password) == 6 and password.isdigit():

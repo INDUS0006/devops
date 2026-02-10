@@ -17,6 +17,11 @@ import 'widgets/add_exam_section.dart';
 import 'models/examination.dart';
 // Examination class moved to models/examination.dart
 
+String _capitalizeSectionFirst(String s) {
+  if (s.isEmpty) return s;
+  return s.length == 1 ? s.toUpperCase() : s[0].toUpperCase() + s.substring(1);
+}
+
 class ExaminationManagementPage extends StatefulWidget {
   const ExaminationManagementPage({super.key});
 
@@ -472,7 +477,9 @@ class _ExaminationManagementPageState
       time: _newTime!,
       grade: _newClass!,
       subject: _subjectController.text.trim(),
-      section: _sectionController.text.trim().isEmpty ? 'ALL' : _sectionController.text.trim(),
+      section: (_newSection != null && _newSection!.trim().isNotEmpty)
+          ? _capitalizeSectionFirst(_newSection!.trim())
+          : 'ALL',
       durationMinutes: int.parse(_durationController.text.trim()),
       maxMarks: int.parse(_marksController.text.trim()),
       description: _descriptionController.text.trim(),
@@ -515,7 +522,7 @@ class _ExaminationManagementPageState
           setState(() {
             _newType = null;
             _newClass = null;
-            // _newSection = null;
+            _newSection = null;
             _subjectController.clear();
             _newDate = null;
             _newTime = null;
@@ -1090,9 +1097,11 @@ class _AddExamSection extends StatelessWidget {
                     icon: Icons.timer_outlined,
                     keyboardType: TextInputType.number,
                     validator: (v) {
-                       if (v == null || v.isEmpty) return 'Required';
-                       if (int.tryParse(v) == null) return 'Must be a number';
-                       return null;
+                      if (v == null || v.trim().isEmpty) return 'Required';
+                      final n = int.tryParse(v.trim());
+                      if (n == null) return 'Enter a valid number';
+                      if (n < 1 || n > 600) return 'Duration must be 1–600 minutes';
+                      return null;
                     },
                   ),
                 ),
@@ -1105,9 +1114,11 @@ class _AddExamSection extends StatelessWidget {
                     icon: Icons.grade_outlined,
                     keyboardType: TextInputType.number,
                     validator: (v) {
-                       if (v == null || v.isEmpty) return 'Required';
-                       if (int.tryParse(v) == null) return 'Must be a number';
-                       return null;
+                      if (v == null || v.trim().isEmpty) return 'Required';
+                      final n = int.tryParse(v.trim());
+                      if (n == null) return 'Enter a valid number';
+                      if (n < 1 || n > 1000) return 'Marks must be 1–1000';
+                      return null;
                     },
                   ),
                 ),
@@ -1135,31 +1146,34 @@ class _AddExamSection extends StatelessWidget {
                     label: 'Section *',
                     hint: 'e.g. A, ALL',
                     icon: Icons.group_outlined,
-                      textCapitalization: TextCapitalization.characters,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
-                        UpperCaseTextFormatter(),
-                      ],
+                    textCapitalization: TextCapitalization.characters,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
+                      UpperCaseTextFormatter(),
+                    ],
+                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
                 ),
               ],
             ),
             _buildTextField(
               controller: locationController,
-              label: 'Location/Hall',
+              label: 'Location/Hall (optional)',
               hint: 'e.g. Main Hall, Room 101',
               icon: Icons.location_on_outlined,
               textCapitalization: TextCapitalization.words,
               inputFormatters: [CapitalizeWordsInputFormatter()],
+              validator: (_) => null,
             ),
             _buildTextField(
               controller: descriptionController,
-              label: 'Description',
+              label: 'Description (optional)',
               hint: 'Enter exam topics or notes',
               icon: Icons.notes_outlined,
               maxLines: 3,
               textCapitalization: TextCapitalization.sentences,
               inputFormatters: [CapitalizeFirstLetterFormatter()],
+              validator: (_) => null,
             ),
 
             const SizedBox(height: 32),

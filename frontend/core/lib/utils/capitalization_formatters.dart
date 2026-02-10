@@ -63,6 +63,24 @@ class CapitalizeFirstLetterFormatter extends TextInputFormatter {
   }
 }
 
+/// Capitalizes only the first letter; rest unchanged.
+/// Useful for Section (e.g. "A", "All", "B").
+/// Example: "all" -> "All", "ALL" -> "ALL"
+class CapitalizeFirstLetterOnlyFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.isEmpty) return newValue;
+    final text = newValue.text;
+    final capped = text.length == 1
+        ? text.toUpperCase()
+        : text[0].toUpperCase() + text.substring(1);
+    return newValue.copyWith(text: capped);
+  }
+}
+
 /// Capitalizes every character.
 /// Useful for Codes, IDs, Sections.
 /// Example: "abc" -> "ABC"

@@ -52,6 +52,81 @@ class ManagementSidebar extends StatelessWidget {
     }
   }
 
+  /// Builds sidebar items: Dashboard, Teachers, Students first; then rest A–Z.
+  List<Widget> _buildSidebarItems(BuildContext context) {
+    final otherItems = [
+      _SidebarItemData('🎯', 'Activities', '/activities'),
+      _SidebarItemData('📝', 'Admissions', '/admissions'),
+      _SidebarItemData('🏆', 'Awards', '/awards'),
+      _SidebarItemData('🚌', 'Buses', '/buses'),
+      _SidebarItemData('📆', 'Calendar', '/calendar'),
+      _SidebarItemData('🏫', 'Campus Life', '/campus-life'),
+      _SidebarItemData('📚', 'Curriculum', '/curriculum'),
+      _SidebarItemData('🏢', 'Departments', '/departments'),
+      _SidebarItemData('📅', 'Events', '/events'),
+      _SidebarItemData('📖', 'Examinations', '/examinations'),
+      _SidebarItemData('💰', 'Fees', '/fees'),
+      _SidebarItemData('💼', 'Financial Staff', '/financial-profiles'),
+      _SidebarItemData('🔔', 'Notifications', '/notifications'),
+      _SidebarItemData('📸', 'Photo Gallery', '/gallery'),
+      _SidebarItemData('📋', 'RTI Act', '/rti-act'),
+      _SidebarItemData('🛠️', 'Support Required', '/support-request'),
+    ]..sort((a, b) => a.title.compareTo(b.title));
+
+    final role = ApiService().userRole;
+    final showFinancialStaff = role != 'financial';
+
+    final result = <Widget>[];
+
+    // 1) Dashboard
+    result.add(
+      SidebarNavItem(
+        icon: '📊',
+        title: 'Dashboard',
+        isActive: activeRoute == '/dashboard' || activeRoute == '/financial-dashboard',
+        onTap: () {
+          final targetRoute = role == 'financial' ? '/financial-dashboard' : '/dashboard';
+          _navigateToRoute(context, targetRoute);
+        },
+      ),
+    );
+
+    // 2) Teachers
+    result.add(
+      SidebarNavItem(
+        icon: '👨‍🏫',
+        title: 'Teachers',
+        isActive: activeRoute == '/teachers',
+        onTap: () => _navigateToRoute(context, '/teachers'),
+      ),
+    );
+
+    // 3) Students
+    result.add(
+      SidebarNavItem(
+        icon: '👥',
+        title: 'Students',
+        isActive: activeRoute == '/students',
+        onTap: () => _navigateToRoute(context, '/students'),
+      ),
+    );
+
+    // 4) Rest in alphabetical order (skip Financial Staff for financial role)
+    for (final item in otherItems) {
+      if (item.title == 'Financial Staff' && !showFinancialStaff) continue;
+      result.add(
+        SidebarNavItem(
+          icon: item.icon,
+          title: item.title,
+          isActive: activeRoute == item.route,
+          onTap: () => _navigateToRoute(context, item.route),
+        ),
+      );
+    }
+
+    return result;
+  }
+
   // Safe navigation helper for sidebar
   void _navigateToRoute(BuildContext context, String route) {
     if (activeRoute == route) return;
@@ -128,151 +203,7 @@ class ManagementSidebar extends StatelessWidget {
             Expanded(
               child: ListView(
                 padding: EdgeInsets.zero,
-                children: [
-                  SidebarNavItem(
-                    icon: '📊',
-                    title: 'Dashboard',
-                    isActive: activeRoute == '/dashboard' || activeRoute == '/financial-dashboard',
-                    onTap: () {
-                      final role = ApiService().userRole;
-                      final targetRoute = role == 'financial' ? '/financial-dashboard' : '/dashboard';
-                      _navigateToRoute(context, targetRoute);
-                    },
-                  ),
-                  // Activities
-                  SidebarNavItem(
-                    icon: '🎯',
-                    title: 'Activities',
-                    isActive: activeRoute == '/activities',
-                    onTap: () => _navigateToRoute(context, '/activities'),
-                  ),
-                  // Admissions
-                  SidebarNavItem(
-                    icon: '📝',
-                    title: 'Admissions',
-                    isActive: activeRoute == '/admissions',
-                    onTap: () => _navigateToRoute(context, '/admissions'),
-                  ),
-                  // Awards
-                  SidebarNavItem(
-                    icon: '🏆',
-                    title: 'Awards',
-                    isActive: activeRoute == '/awards',
-                    onTap: () => _navigateToRoute(context, '/awards'),
-                  ),
-                  SidebarNavItem(
-                    icon: '🛠️',
-                    title: 'Support Required',
-                    isActive: activeRoute == '/support-request',
-                    onTap: () => _navigateToRoute(context, '/support-request'),
-                  ),
-                  // B
-                  SidebarNavItem(
-                    icon: '🚌',
-                    title: 'Buses',
-                    isActive: activeRoute == '/buses',
-                    onTap: () => _navigateToRoute(context, '/buses'),
-                  ),
-                  // Calendar
-                  SidebarNavItem(
-                    icon: '📆',
-                    title: 'Calendar',
-                    isActive: activeRoute == '/calendar',
-                    onTap: () => _navigateToRoute(context, '/calendar'),
-                  ),
-                  // Campus Life
-                  SidebarNavItem(
-                    icon: '🏫',
-                    title: 'Campus Life',
-                    isActive: activeRoute == '/campus-life',
-                    onTap: () => _navigateToRoute(context, '/campus-life'),
-                  ),
-                  // Curriculum
-                  SidebarNavItem(
-                    icon: '📚',
-                    title: 'Curriculum',
-                    isActive: activeRoute == '/curriculum',
-                    onTap: () => _navigateToRoute(context, '/curriculum'),
-                  ),
-                  // Departments
-                  SidebarNavItem(
-                    icon: '🏢',
-                    title: 'Departments',
-                    isActive: activeRoute == '/departments',
-                    onTap: () => _navigateToRoute(context, '/departments'),
-                  ),
-                  // Events
-                  SidebarNavItem(
-                    icon: '📅',
-                    title: 'Events',
-                    isActive: activeRoute == '/events',
-                    onTap: () => _navigateToRoute(context, '/events'),
-                  ),
-                  // Examinations
-                  SidebarNavItem(
-                    icon: '📖',
-                    title: 'Examinations',
-                    isActive: activeRoute == '/examinations',
-                    onTap: () => _navigateToRoute(context, '/examinations'),
-                  ),
-                  // Fees
-                  SidebarNavItem(
-                    icon: '💰',
-                    title: 'Fees',
-                    isActive: activeRoute == '/fees',
-                    onTap: () => _navigateToRoute(context, '/fees'),
-                  ),
-                  // Financial Staff
-                  if (ApiService().userRole != 'financial')
-                    SidebarNavItem(
-                      icon: '💼',
-                      title: 'Financial Staff',
-                      isActive: activeRoute == '/financial-profiles',
-                      onTap: () => _navigateToRoute(context, '/financial-profiles'),
-                    ),
-                  // Notifications
-                  SidebarNavItem(
-                    icon: '🔔',
-                    title: 'Notifications',
-                    isActive: activeRoute == '/notifications',
-                    onTap: () => _navigateToRoute(context, '/notifications'),
-                  ),
-                  // Photo Gallery
-                  SidebarNavItem(
-                    icon: '📸',
-                    title: 'Photo Gallery',
-                    isActive: activeRoute == '/gallery',
-                    onTap: () => _navigateToRoute(context, '/gallery'),
-                  ),
-                  // RTI Act
-                  SidebarNavItem(
-                    icon: '📋',
-                    title: 'RTI Act',
-                    isActive: activeRoute == '/rti-act',
-                    onTap: () => _navigateToRoute(context, '/rti-act'),
-                  ),
-                  // Students
-                  SidebarNavItem(
-                    icon: '👥',
-                    title: 'Students',
-                    isActive: activeRoute == '/students',
-                    onTap: () => _navigateToRoute(context, '/students'),
-                  ),
-                  // Support Required
-                  SidebarNavItem(
-                    icon: '🛠️',
-                    title: 'Support Required',
-                    isActive: activeRoute == '/support-request',
-                    onTap: () => _navigateToRoute(context, '/support-request'),
-                  ),
-                  // Teachers
-                  SidebarNavItem(
-                    icon: '👨‍🏫',
-                    title: 'Teachers',
-                    isActive: activeRoute == '/teachers',
-                    onTap: () => _navigateToRoute(context, '/teachers'),
-                  ),
-                ],
+                children: _buildSidebarItems(context),
               ),
             ),
           ],
@@ -280,6 +211,14 @@ class ManagementSidebar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SidebarItemData {
+  final String icon;
+  final String title;
+  final String route;
+
+  const _SidebarItemData(this.icon, this.title, this.route);
 }
 
 class SidebarNavItem extends StatefulWidget {

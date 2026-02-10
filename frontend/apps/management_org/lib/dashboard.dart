@@ -621,15 +621,26 @@ class _StatsGridState extends State<_StatsGrid> {
 
     Future<void> fetchCount(String key, String endpoint) async {
       try {
+        newCounts[key] = '0'; // Default so stat card always shows a count
         final response = await api.get(endpoint);
         if (response.success && response.data != null) {
-          if (response.data is List) {
-            newCounts[key] = (response.data as List).length.toString();
-          } else if (response.data is Map) {
-            if (response.data.containsKey('count')) {
-              newCounts[key] = response.data['count'].toString();
-            } else if (response.data.containsKey('results') && response.data['results'] is List) {
-              newCounts[key] = (response.data['results'] as List).length.toString();
+          final data = response.data;
+          if (data is List) {
+            newCounts[key] = data.length.toString();
+            return;
+          }
+          if (data is Map) {
+            final map = data as Map<String, dynamic>;
+            if (map.containsKey('count') && map['count'] != null) {
+              newCounts[key] = map['count']!.toString();
+              return;
+            }
+            // Try common list keys (results, data, students, users)
+            for (final listKey in ['results', 'data', 'students', 'users']) {
+              if (map.containsKey(listKey) && map[listKey] is List) {
+                newCounts[key] = (map[listKey] as List).length.toString();
+                return;
+              }
             }
           }
         }

@@ -420,12 +420,19 @@ class ApiService {
           statusCode: statusCode,
         );
       } else {
-        // For error responses, try to extract error message
+        // For error responses, try to extract error message (detail is common in DRF)
         String errorMessage = 'Request failed with status $statusCode';
         if (body is Map<String, dynamic>) {
-          errorMessage = body['message'] as String? ??
-              body['error'] as String? ??
-              (body['errors'] is Map ? 'Validation errors' : errorMessage);
+          final map = body;
+          final detail = map['detail'];
+          final msg = map['message'] ?? map['error'];
+          if (detail != null && detail.toString().trim().isNotEmpty) {
+            errorMessage = detail is List ? (detail as List).map((e) => e.toString()).join(' ') : detail.toString();
+          } else if (msg != null && msg.toString().trim().isNotEmpty) {
+            errorMessage = msg is List ? (msg as List).map((e) => e.toString()).join(' ') : msg.toString();
+          } else if (map['errors'] is Map) {
+            errorMessage = 'Validation errors';
+          }
         } else if (body is String) {
           errorMessage = body;
         }

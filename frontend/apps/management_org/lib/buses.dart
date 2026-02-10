@@ -264,23 +264,9 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                               color: Colors.white,
                             ),
                           ),
-                          Row(
-                            children: [
-                              if (_canEdit) ...[
-                                IconButton(
-                                  icon: const Icon(Icons.edit, color: Colors.white),
-                                  onPressed: () {
-                                    Navigator.of(context).pop();
-                                    _editBus(bus);
-                                  },
-                                  tooltip: 'Edit Bus',
-                                ),
-                              ],
-                              IconButton(
-                                icon: const Icon(Icons.close, color: Colors.white),
-                                onPressed: () => Navigator.of(context).pop(),
-                              ),
-                            ],
+                          IconButton(
+                            icon: const Icon(Icons.close, color: Colors.white),
+                            onPressed: () => Navigator.of(context).pop(),
                           ),
                         ],
                       ),

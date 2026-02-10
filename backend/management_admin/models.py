@@ -585,7 +585,38 @@ class NewAdmission(models.Model):
                 pass
         
         return None
-    
+
+    def sync_student_from_admission(self):
+        """
+        Update the linked Student record with current admission data.
+        Call this when an approved admission is edited so the students table stays in sync.
+        Returns the Student instance if found and updated, None otherwise.
+        """
+        student = self.created_student
+        if not student:
+            return None
+        # Same fields we copy in create_student_from_admission when updating existing_student
+        for field in [
+            'student_name', 'date_of_birth', 'gender', 'applying_class', 'section',
+            'address', 'category', 'emergency_contact', 'medical_information',
+            'blood_group', 'previous_school', 'remarks', 'profile_photo',
+            'father_name', 'mother_name', 'guardian_name', 'father_phone', 'mother_phone',
+        ]:
+            if hasattr(self, field):
+                setattr(student, field, getattr(self, field, None))
+        if self.student_id:
+            student.student_id = self.student_id
+        if self.admission_number:
+            student.admission_number = self.admission_number
+        parent_name_value = (
+            (self.father_name or self.mother_name or self.guardian_name or '').strip()
+            or 'Parent/Guardian'
+        )
+        student.parent_name = parent_name_value
+        student.parent_phone = (self.father_phone or self.mother_phone or '').strip() or ''
+        student.save()
+        return student
+
     def create_student_from_admission(self):
         """
         Create a Student record from this approved NewAdmission.
@@ -667,9 +698,10 @@ class NewAdmission(models.Model):
             
             if existing_student:
                 # Student already exists, update it with latest admission data
-                for field in ['student_name', 'parent_name', 'date_of_birth', 'gender', 
+                # NewAdmission has father_name, mother_name, guardian_name (no parent_name/parent_phone)
+                for field in ['student_name', 'date_of_birth', 'gender',
                              'applying_class', 'section', 'address', 'category',
-                             'parent_phone', 'emergency_contact', 'medical_information',
+                             'emergency_contact', 'medical_information',
                              'blood_group', 'previous_school', 'remarks', 'profile_photo',
                              'father_name', 'mother_name', 'guardian_name',
                              'father_phone', 'mother_phone']:
@@ -688,19 +720,17 @@ class NewAdmission(models.Model):
                 if user and not existing_student.user:
                     existing_student.user = user
                 
-                # Update parent_name fallback if fathers/mothers name exists
-                if existing_student.father_name:
-                    existing_student.parent_name = existing_student.father_name
-                elif existing_student.mother_name:
-                    existing_student.parent_name = existing_student.mother_name
-                elif existing_student.guardian_name:
-                    existing_student.parent_name = existing_student.guardian_name
-                
-                # Update parent_phone fallback
-                if existing_student.father_phone:
-                    existing_student.parent_phone = existing_student.father_phone
-                elif existing_student.mother_phone:
-                    existing_student.parent_phone = existing_student.mother_phone
+                # Set parent_name/parent_phone on Student from father/mother (Student keeps these for backward compat)
+                parent_name_value = (
+                    existing_student.father_name or
+                    existing_student.mother_name or
+                    existing_student.guardian_name or
+                    ''
+                )
+                existing_student.parent_name = parent_name_value
+                existing_student.parent_phone = (
+                    existing_student.father_phone or existing_student.mother_phone or ''
+                )
                  
                 existing_student.save()
                 
@@ -713,7 +743,7 @@ class NewAdmission(models.Model):
                         # Create parent first without accessing students
                         parent = Parent(
                             user=user,
-                            phone=self.parent_phone or self.email or "N/A",
+                            phone=(self.father_phone or self.mother_phone or self.email or "N/A"),
                             address=self.address or "Address not provided",
                         )
                         parent.save()  # Save first to get pk
@@ -751,55 +781,49 @@ class NewAdmission(models.Model):
                     logger.warning(f"School with ID {self.school_id} not found for admission {self.student_id}")
                     pass
             
-            # If no school found, try to get default school
+            # If no school found, use first school in DB (required for student creation)
             if not school:
                 school = School.objects.first()
                 if not school:
-                    logger.warning("No school found, creating default school")
-                    # Create a default school if none exists
-                    school = School.objects.create(
-                        name='Default School',
-                        location='Default Location',
-                        status='active'
+                    raise ValueError(
+                        "No school found. Please create a school in the system first. "
+                        "Student records are linked to a school."
                     )
             
-            # Construct parent_name from father/mother/guardian names
-            # Priority: father_name, then mother_name, then guardian_name, then parent_name, then default
+            # Construct parent_name from father/mother/guardian (NewAdmission has no parent_name field)
             parent_name_value = (
-                self.father_name or 
-                self.mother_name or 
-                self.guardian_name or 
+                self.father_name or
+                self.mother_name or
+                self.guardian_name or
                 "Parent/Guardian"
             )
             
             student_data = {
-            'school': school,
-            'student_id': self.student_id,  # Fetch student_id from NewAdmission
-            'student_name': self.student_name,
-            'parent_name': self.parent_name,
-            'date_of_birth': self.date_of_birth,
-            'gender': self.gender,
-            'applying_class': self.applying_class,
-            'section': self.section if hasattr(self, 'section') else None,
-            'address': self.address or "Address not provided",
-            'category': self.category or "General",
-            'admission_number': admission_number,
-            'email': self.email,
-            'email': self.email,
-            'father_name': self.father_name,
-            'mother_name': self.mother_name,
-            'guardian_name': self.guardian_name,
-            'father_phone': self.father_phone,
-            'mother_phone': self.mother_phone,
-            'parent_phone': self.father_phone or self.mother_phone,
-            'emergency_contact': self.emergency_contact,
-            'emergency_contact': self.emergency_contact,
-            'medical_information': self.medical_information,
-            'blood_group': self.blood_group,
-            'previous_school': self.previous_school,
-            'remarks': self.remarks,
-            'profile_photo': self.profile_photo,
-                'user': user,  # Link the created user account to the student
+                'school': school,
+                'student_id': self.student_id,
+                'student_name': self.student_name,
+                'parent_name': parent_name_value,
+                'date_of_birth': self.date_of_birth,
+                'gender': self.gender,
+                'applying_class': self.applying_class,
+                'section': self.section if hasattr(self, 'section') else None,
+                'address': self.address or "Address not provided",
+                'category': self.category or "General",
+                'admission_number': admission_number,
+                'email': self.email,
+                'father_name': self.father_name,
+                'mother_name': self.mother_name,
+                'guardian_name': self.guardian_name,
+                'father_phone': self.father_phone,
+                'mother_phone': self.mother_phone,
+                'parent_phone': self.father_phone or self.mother_phone,
+                'emergency_contact': self.emergency_contact,
+                'medical_information': self.medical_information,
+                'blood_group': self.blood_group,
+                'previous_school': self.previous_school,
+                'remarks': self.remarks,
+                'profile_photo': self.profile_photo,
+                'user': user,
             }
             
             try:
@@ -849,7 +873,7 @@ class NewAdmission(models.Model):
                             parent, _ = Parent.objects.get_or_create(
                                 user=user,
                                 defaults={
-                                    'phone': self.parent_phone or self.email or "N/A",
+                                    'phone': (self.father_phone or self.mother_phone or self.email or "N/A"),
                                     'address': self.address or "Address not provided",
                                 }
                             )

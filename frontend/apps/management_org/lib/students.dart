@@ -54,7 +54,8 @@ class StudentFees {
 }
 
 class Student {
-  final int id;
+  /// Backend uses email as primary key; id is the API identifier (email string).
+  final String id;
   final String name;
   final String studentClass;
   final String section;
@@ -144,7 +145,7 @@ class Student {
     }
 
     return Student(
-      id: json['id'] as int? ?? 0,
+      id: json['id']?.toString() ?? json['email']?.toString() ?? '',
       name: fullName.isNotEmpty ? fullName : json['student_name'] as String? ?? 'Unknown Student',
       studentClass: json['applying_class'] as String? ?? json['class_name'] as String? ?? '',
       section: json['section'] as String? ?? '',
@@ -507,10 +508,13 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
         ),
         const SizedBox(height: 5),
         Text(
-          student.section.isNotEmpty 
-            ? '${student.studentClass} • Section ${student.section}'
-            : student.studentClass,
+          student.studentClass.isEmpty ? '—' : student.studentClass,
           style: const TextStyle(color: Color(0xFF666666)),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          student.section.isEmpty ? 'Section —' : 'Section ${student.section}',
+          style: const TextStyle(color: Color(0xFF666666), fontSize: 13),
         ),
         const SizedBox(height: 5),
         Text(
@@ -618,8 +622,8 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
         _DetailCard(
           title: 'Academic Information',
           items: [
-            'Class: ${student.studentClass}',
-            if (student.section.isNotEmpty) 'Section: ${student.section}',
+            'Class: ${student.studentClass.isEmpty ? "N/A" : student.studentClass}',
+            'Section: ${student.section.isEmpty ? "—" : student.section}',
             'Student ID: ${student.studentId.isNotEmpty ? student.studentId : "N/A"}',
             if (student.admissionDate.isNotEmpty) 'Admission Date: ${student.admissionDate}',
           ],
@@ -740,7 +744,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
                   // Use the core ApiService for authenticated requests
                   final apiService = ApiService();
                   await apiService.initialize();
-                  await apiService.delete('${Endpoints.students}${student.id}/');
+                  await apiService.delete('${Endpoints.students}${Uri.encodeComponent(student.id)}/');
                   await closeLoading();
 
                   if (!mounted) return;
