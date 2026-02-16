@@ -465,7 +465,9 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
                   Expanded(
                     child: Container(
                       color: const Color(0xFFF5F6FA),
-                      child: _buildMainContent(isMobile: true),
+                      child: SafeArea(
+                        child: _buildMainContent(isMobile: true),
+                      ),
                     ),
                   ),
                 ],
@@ -489,7 +491,9 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
                 Expanded(
                   child: Container(
                     color: const Color(0xFFF5F6FA),
-                    child: _buildMainContent(isMobile: false),
+                    child: SafeArea(
+                      child: _buildMainContent(isMobile: false),
+                    ),
                   ),
                 ),
               ],
@@ -560,15 +564,16 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
             ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final crossAxisCount = isMobile ? 1 : 4;
-              final childAspectRatio = isMobile ? 3.4 : 1.35;
+              final w = constraints.maxWidth;
+              final crossAxisCount = w < 400 ? 1 : w < 600 ? 2 : w < 900 ? 3 : 4;
+              final childAspectRatio = w < 400 ? 2.2 : w < 600 ? 1.5 : 1.35;
               return GridView.count(
                 crossAxisCount: crossAxisCount,
                 childAspectRatio: childAspectRatio,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 20,
-                mainAxisSpacing: 20,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
                 children: [
                   _StatCard(
                     label: 'Total Activities',
@@ -603,9 +608,11 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
             padding: const EdgeInsets.all(20),
             margin: const EdgeInsets.only(bottom: 30),
             child: Flex(
+              mainAxisSize: MainAxisSize.min,
               direction: isMobile ? Axis.vertical : Axis.horizontal,
               children: [
-                Expanded(
+                Flexible(
+                  fit: FlexFit.loose,
                   child: Container(
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.7),

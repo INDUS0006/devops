@@ -47,7 +47,10 @@ from .serializers import (
 )
 
 # Import Timetable model and serializer from teacher app
-from teacher.models import Timetable, StudyMaterial
+from teacher.models import Timetable, TimetableException, StudyMaterial, Class, Exam, Attendance, Grade
+from django.utils.dateparse import parse_datetime
+from django.utils import timezone
+from datetime import timedelta
 from teacher.serializers import TimetableSerializer
 # Import Notification from student_parent app
 from student_parent.models import Notification
@@ -57,7 +60,7 @@ from main_login.mixins import SchoolFilterMixin
 from main_login.utils import get_user_school_id
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Count, Avg, F
 
 
 
@@ -749,18 +752,54 @@ class DashboardViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['get'])
     def stats(self, request):
         """Get dashboard statistics"""
-        # Get school associated with the user (assuming user has a school)
-        # This would need to be implemented based on your user-school relationship
-        stats = DashboardStats.objects.first()  # Placeholder
-        
-        if stats:
-            serializer = DashboardStatsSerializer(stats)
-            return Response(serializer.data)
-        
+        school_id = get_user_school_id(request.user)
+        if school_id:
+            stats = DashboardStats.objects.filter(school__school_id=school_id).first()
+            if stats:
+                serializer = DashboardStatsSerializer(stats)
+                return Response(serializer.data)
         return Response({
             'total_teachers': 0,
             'total_students': 0,
             'total_departments': 0,
+        })
+
+    @action(detail=False, methods=['get'])
+    def analytics(self, request):
+        """Get analytics for dashboard: attendance overview (last 7 days) and academic performance (subject-wise avg)."""
+        school_id = get_user_school_id(request.user)
+        if not school_id:
+            return Response({
+                'attendance_overview': [],
+                'academic_performance': [],
+            })
+        # Attendance: last 7 days, by day
+        today = timezone.localdate()
+        days_order = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+        attendance_overview = []
+        for i in range(6, -1, -1):
+            d = today - timedelta(days=i)
+            qs = Attendance.objects.filter(school_id=school_id, date=d)
+            total = qs.count()
+            present = qs.filter(Q(status='present') | Q(status='late')).count()
+            pct = round((present / total * 100.0) if total else 0.0, 1)
+            day_label = days_order[d.weekday()]
+            attendance_overview.append({'day': day_label, 'date': d.isoformat(), 'percentage': pct})
+        # Academic performance: subject-wise average from Grade + Exam
+        perf_qs = (
+            Grade.objects.filter(school_id=school_id, exam__total_marks__gt=0)
+            .annotate(pct=100.0 * F('marks_obtained') / F('exam__total_marks'))
+            .values('exam__subject')
+            .annotate(score=Avg('pct'))
+            .order_by('-score')
+        )
+        academic_performance = [
+            {'subject': (item['exam__subject'] or 'General'), 'score': round(float(item['score']), 1)}
+            for item in perf_qs
+        ]
+        return Response({
+            'attendance_overview': attendance_overview,
+            'academic_performance': academic_performance,
         })
 
 
@@ -795,15 +834,52 @@ class FinancialUserViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             )
         # Normalize request data to dict (JSON body is already dict; form is QueryDict)
         try:
-            data = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
+            raw = request.data.dict() if hasattr(request.data, 'dict') else dict(request.data)
         except Exception:
-            data = request.data
-        # Accept 'mobile' as alias for 'phone'
-        if isinstance(data, dict) and 'phone' not in data and 'mobile' in data:
-            data = {**data, 'phone': data.get('mobile') or ''}
+            raw = request.data if isinstance(request.data, dict) else {}
+        if not isinstance(raw, dict):
+            raw = {}
+        # Flatten single-element lists (e.g. from form data)
+        for k in list(raw.keys()):
+            v = raw[k]
+            if isinstance(v, list) and len(v) == 1:
+                raw[k] = v[0]
+        # Build payload with case-insensitive key lookup so we don't drop fields
+        def get_val(aliases, default=None):
+            for rk, rv in raw.items():
+                rk_n = (rk or '').lower().replace('-', '_')
+                for a in aliases:
+                    if rk_n == (a or '').lower().replace('-', '_'):
+                        return rv
+            return default
+        allowed = [
+            ('email', ['email']),
+            ('password', ['password']),
+            ('password2', ['password2']),
+            ('full_name', ['full_name', 'fullname']),
+            ('phone', ['phone', 'mobile']),
+            ('address', ['address']),
+            ('date_of_birth', ['date_of_birth', 'dateofbirth']),
+            ('gender', ['gender']),
+        ]
+        data = {}
+        for field_name, aliases in allowed:
+            val = get_val(aliases)
+            if field_name in ('date_of_birth', 'gender'):
+                data[field_name] = None if (val is None or val == '') else val
+            else:
+                data[field_name] = val if val is not None else ''
+        # Normalize optional empty strings
+        if data.get('date_of_birth') == '':
+            data['date_of_birth'] = None
+        if data.get('gender') == '':
+            data['gender'] = None
         serializer = self.get_serializer(data=data)
         if not serializer.is_valid():
-            print("[FinancialUserViewSet] CREATE validation failed:", serializer.errors)
+            import logging
+            logging.getLogger(__name__).warning(
+                "FinancialUserViewSet CREATE validation failed: %s", serializer.errors
+            )
             from rest_framework.exceptions import ValidationError
             raise ValidationError(serializer.errors)
         self.perform_create(serializer)
@@ -852,6 +928,87 @@ class ExaminationManagementViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     search_fields = ['Exam_Title', 'Exam_Description', 'Exam_Location']
     ordering_fields = ['Exam_Date', 'Exam_Created_At', 'Exam_Title']
     ordering = ['-Exam_Created_At']
+
+    def _is_slot_filled(self, school_id, exam_class, exam_section, exam_date_dt, exclude_id=None):
+        """Check if the same class/section/date-time slot is already used (management or teacher exam)."""
+        if not exam_date_dt:
+            return False
+        dt = exam_date_dt.replace(second=0, microsecond=0) if hasattr(exam_date_dt, 'replace') else exam_date_dt
+        dt_end = dt + timedelta(minutes=1)
+        section_val = (exam_section or '').strip() or 'ALL'
+        # Management exams: same school, class, section, datetime
+        qs = Examination_management.objects.filter(
+            Exam_Class__iexact=exam_class or '',
+            Exam_Section__iexact=section_val,
+            Exam_Date__gte=dt,
+            Exam_Date__lt=dt_end,
+        )
+        if school_id:
+            qs = qs.filter(school_id=school_id)
+        if exclude_id is not None:
+            qs = qs.exclude(pk=exclude_id)
+        if qs.exists():
+            return True
+        # Teacher exams: same school, class name, same datetime; section matches or management uses "ALL"
+        teacher_qs = Exam.objects.filter(
+            class_obj__name__iexact=exam_class or '',
+            exam_date__gte=dt,
+            exam_date__lt=dt_end,
+        )
+        if section_val != 'ALL':
+            teacher_qs = teacher_qs.filter(class_obj__section__iexact=section_val)
+        if school_id:
+            teacher_qs = teacher_qs.filter(class_obj__school_id=school_id)
+        if teacher_qs.exists():
+            return True
+        return False
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        valid = serializer.validated_data
+        exam_class = valid.get('Exam_Class') or (request.data.get('Exam_Class') or '')
+        exam_section = valid.get('Exam_Section') or (request.data.get('Exam_Section') or '')
+        exam_date_raw = valid.get('Exam_Date') or request.data.get('Exam_Date')
+        school_id = self.get_school_id()
+        if hasattr(request.user, 'role') and request.user.role and request.user.role.name == 'super_admin':
+            school_id = school_id or (valid.get('school_id') or request.data.get('school_id'))
+        if exam_date_raw:
+            try:
+                exam_date_dt = exam_date_raw if hasattr(exam_date_raw, 'replace') else parse_datetime(str(exam_date_raw))
+                if exam_date_dt and self._is_slot_filled(school_id, exam_class, exam_section, exam_date_dt, exclude_id=None):
+                    return Response(
+                        {"detail": "The slot is filled.", "code": "slot_filled"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            except (ValueError, TypeError):
+                pass
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.get('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        valid = serializer.validated_data
+        exam_class = valid.get('Exam_Class', instance.Exam_Class) or ''
+        exam_section = valid.get('Exam_Section', instance.Exam_Section) or ''
+        exam_date_raw = valid.get('Exam_Date', instance.Exam_Date)
+        school_id = self.get_school_id() or instance.school_id
+        if exam_date_raw:
+            try:
+                exam_date_dt = exam_date_raw if hasattr(exam_date_raw, 'replace') else parse_datetime(str(exam_date_raw))
+                if exam_date_dt and self._is_slot_filled(school_id, exam_class, exam_section, exam_date_dt, exclude_id=instance.pk):
+                    return Response(
+                        {"detail": "The slot is filled.", "code": "slot_filled"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            except (ValueError, TypeError):
+                pass
+        self.perform_update(serializer)
+        return Response(serializer.data)
     
     def get_permissions(self):
         # Development Mode: Uncomment the lines below to bypass auth for testing
@@ -2389,7 +2546,7 @@ class AwardViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                     print(f"DEBUG: Error extracting bytes: {str(ex)}", flush=True)
                 return None
 
-            # 1. Try standard openpyxl images
+            # 1. Try standard openpyxl images (anchor row is 0-based in openpyxl; Excel row = row + 1)
             if hasattr(ws, '_images') and ws._images:
                 for img_idx, img in enumerate(ws._images):
                     row = None
@@ -2398,39 +2555,37 @@ class AwardViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                             row = img.anchor._from.row
                         elif hasattr(img.anchor, 'row'):
                             row = img.anchor.row
-                    except:
+                    except Exception:
                         pass
-                    
                     if row is not None:
                         img_bytes = get_img_bytes(img)
                         if img_bytes:
+                            # openpyxl anchor row is 0-based; Excel row 2 = index 1 -> key 2
+                            excel_row = row + 1
+                            image_map[excel_row] = img_bytes
+                            # Also store by raw row in case of 1-based in some versions
                             image_map[row] = img_bytes
 
-            # 2. Fallback: Manually extract from ZIP if no images found
+            # 2. Fallback: extract images from ZIP xl/media/ and assign by order to data rows
             if not image_map:
                 try:
                     import zipfile
-                    import xml.etree.ElementTree as ET
-                    import os
-                    
                     excel_file.seek(0)
                     with zipfile.ZipFile(excel_file, 'r') as z:
-                        all_files = z.namelist()
-                        ns = {
-                            'main': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
-                            'r': 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
-                            'rd': 'http://schemas.microsoft.com/office/spreadsheetml/2017/richdata',
-                            'rdr': 'http://schemas.microsoft.com/office/spreadsheetml/2022/richvaluerel'
-                        }
-                        
-                        # -- ZIP Extraction Logic (Condensed for brevity, assumed from HEAD) --
-                        # [This block parses drawing.xml, richData, etc. to fill image_map]
-                        # ... (Using the full logic provided in your HEAD block) ...
-                        pass # Placeholder for the 100 lines of XML parsing code from HEAD
-
+                        # Include any file under xl/media/ (image1.png, image2.jpeg, etc.)
+                        media_files = [n for n in z.namelist() if n.startswith('xl/media/') and len(n) > len('xl/media/') and not n.endswith('/')]
+                        media_files.sort()
+                        for idx, name in enumerate(media_files):
+                            try:
+                                data = z.read(name)
+                                if data and len(data) > 100:
+                                    image_map[2 + idx] = data
+                            except Exception:
+                                continue
                 except Exception as ze:
-                    print(f"DEBUG: [v3] ZIP Fallback failed: {str(ze)}", flush=True)
+                    print(f"DEBUG: [import_excel] ZIP fallback: {ze}", flush=True)
 
+            print(f"DEBUG: [import_excel] image_map size = {len(image_map)}", flush=True)
             from django.utils import timezone
             from django.db import transaction
             from .models import Student, Award, AwardCertificate
@@ -2448,9 +2603,11 @@ class AwardViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                 if not any(row): continue
                 team_val = str(row[0]).strip() if row[0] is not None else ""
                 actual_team_id = team_val if team_val else f"single_{uuid.uuid4().hex[:8]}"
-                
+                # Excel row number (1-based); first data row is 2
+                excel_row = 2 + i
                 row_data = {
                     'row_idx': i + 1,
+                    'excel_row': excel_row,
                     'team_id': actual_team_id,
                     'title': row[1],
                     'category': row[2],
@@ -2521,19 +2678,22 @@ class AwardViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                     save_award.save()
                     award = save_award
                     
-                    # Handle Images
+                    # Handle Images: map row -> image bytes (use excel_row for image_map lookup)
                     group_images = {}
                     for r_data in group['rows']:
                         ridx = r_data['row_idx']
-                        if ridx in image_map:
+                        excel_row = r_data.get('excel_row', 2 + (ridx - 1))
+                        if excel_row in image_map:
+                            group_images[ridx] = image_map[excel_row]
+                        elif ridx in image_map:
                             group_images[ridx] = image_map[ridx]
-                    
                     first_group_image = list(group_images.values())[0] if group_images else None
 
-                    # Certificates
+                    # Certificates: save each row's image only to AwardCertificate (do not set award.document
+                    # to avoid duplicate URLs: same image would appear as main doc + first certificate).
                     for r_data in group['rows']:
-                        abs_row_idx = r_data['row_idx']
-                        image_content = group_images.get(abs_row_idx) or first_group_image
+                        excel_row = r_data.get('excel_row', 2 + (r_data['row_idx'] - 1))
+                        image_content = group_images.get(r_data['row_idx']) or image_map.get(excel_row) or first_group_image
                         
                         if image_content:
                             import time
@@ -2541,11 +2701,6 @@ class AwardViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                             cert = AwardCertificate(award=award, student_id=r_data['student_id'])
                             file_name = f"{r_data['student_id']}_{ts}_cert.png"
                             cert.document.save(file_name, ContentFile(image_content), save=True)
-                            
-                            if (r_data == first_row) or (not award.document and image_content == first_group_image):
-                                if not award.document:
-                                    award.document.save(file_name, ContentFile(image_content), save=False)
-                                    award.save()
                     
                     success_count += 1
             
@@ -2938,6 +3093,36 @@ class GalleryViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     filterset_fields = ['category', 'date', 'school_id']
     search_fields = ['title', 'description']
 
+    def create(self, request, *args, **kwargs):
+        """Normalize payload: strip unknown fields, default title/date/category so create succeeds."""
+        from datetime import date as date_type
+        raw = getattr(request, 'data', None)
+        if raw is None:
+            raw = {}
+        # Build data with only allowed fields; normalize list values from form encoding
+        allowed = {'photo_id', 'title', 'category', 'description', 'date', 'photographer', 'location', 'emoji'}
+        data = {}
+        for k, v in raw.items():
+            if k not in allowed:
+                continue
+            if isinstance(v, list):
+                v = v[0] if v else ''
+            data[k] = v
+        # Required/default fields
+        if not (data.get('title') or '').strip():
+            data['title'] = 'Untitled'
+        if not data.get('date'):
+            data['date'] = date_type.today().isoformat()
+        valid_categories = [c[0] for c in Gallery.CATEGORY_CHOICES]
+        if data.get('category') not in valid_categories:
+            data['category'] = 'Other'
+        serializer = self.get_serializer(data=data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
     def perform_create(self, serializer):
         """Set school reference when creating gallery"""
         gallery = serializer.save()
@@ -3030,14 +3215,15 @@ class TimetableViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     
     def get_permissions(self):
         """Allow read/create/update/delete without auth for development"""
-        if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy']:
+        if self.action in ['list', 'retrieve', 'create', 'update', 'partial_update', 'destroy', 'add_exception']:
             from rest_framework.permissions import AllowAny
             return [AllowAny()]
         return [IsAuthenticated(), IsManagementAdmin()]
     
     def get_queryset(self):
-        """Filter timetables by teacher if provided"""
-        teacher_id = self.request.query_params.get('teacher_id')
+        """Filter timetables by teacher. teacher_id query param is required for list."""
+        teacher_id = self.request.query_params.get('teacher_id') or ''
+        teacher_id = teacher_id.strip() if isinstance(teacher_id, str) else ''
         if teacher_id:
             # When filtering by teacher_id, bypass school filtering
             # and return all timetables for that teacher
@@ -3045,20 +3231,115 @@ class TimetableViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                 'teacher', 'teacher__user', 'teacher__department',
                 'class_obj', 'class_obj__department',
                 'class_obj__teacher', 'class_obj__teacher__user', 'class_obj__teacher__department'
-            )
+            ).prefetch_related('exceptions')
         
         # Otherwise use normal school-based filtering with optimization
         return super().get_queryset().select_related(
             'teacher', 'teacher__user', 'teacher__department',
             'class_obj', 'class_obj__department',
             'class_obj__teacher', 'class_obj__teacher__user', 'class_obj__teacher__department'
-        )
-    
+        ).prefetch_related('exceptions')
+
+    def perform_destroy(self, instance):
+        """Delete related timetable exceptions first to avoid FK violation."""
+        TimetableException.objects.filter(timetable=instance).delete()
+        instance.delete()
+
+    def _str_val(self, val):
+        """Get a string from request data (may be str or list from form data)."""
+        if val is None:
+            return ''
+        if isinstance(val, list):
+            val = val[0] if val else ''
+        return str(val).strip()
+
     def create(self, request, *args, **kwargs):
-        """Override create to use TimetableSerializer with school_id support"""
-        serializer = self.get_serializer(data=request.data)
+        """Override create: resolve class_id from class_name+section when missing (for management users)."""
+        data = request.data.copy()
+        teacher_id_raw = data.get('teacher_id')
+        class_id_val = data.get('class_id')
+        class_name = self._str_val(data.get('class_name') or data.get('target_class'))
+        section = self._str_val(data.get('section') or data.get('target_section'))
+
+        # Normalize teacher_id: frontend may send employee_no (e.g. VVHSEMP-001); serializer expects Teacher PK
+        teacher = None
+        if teacher_id_raw is not None:
+            try:
+                raw = teacher_id_raw
+                if isinstance(raw, list):
+                    raw = raw[0] if raw else None
+                if raw is None:
+                    pass
+                elif isinstance(raw, int) or (isinstance(raw, str) and raw.isdigit()):
+                    teacher = Teacher.objects.get(pk=int(raw))
+                else:
+                    teacher = Teacher.objects.get(employee_no=str(raw).strip())
+                data['teacher_id'] = teacher.pk  # Teacher uses employee_no as primary key
+            except (Teacher.DoesNotExist, ValueError):
+                pass
+
+        entry_type = self._str_val(data.get('entry_type')) or 'class'
+
+        # For break/lunch, class_id must not be required; ensure we don't send empty string
+        if entry_type in ('break', 'lunch'):
+            data['class_id'] = None
+
+        # For entry_type 'class', we must have class_id (resolve from class_name+section if missing)
+        if entry_type == 'class':
+            if not class_id_val or class_id_val == 'null' or class_id_val == '':
+                if not class_name or not section:
+                    return Response(
+                        {'detail': 'Please select Class and Section in the form.', 'errors': {'class_id': ['Class and Section are required for a class entry.']}},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if not teacher:
+                    return Response(
+                        {'detail': 'Teacher not found. Please check teacher_id.', 'errors': {'teacher_id': ['Invalid or missing.']}},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                school_id = teacher.school_id or get_user_school_id(request.user)
+                if not school_id:
+                    return Response(
+                        {'detail': 'Could not determine school. Please try again.', 'errors': {'class_id': ['School not found.']}},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                try:
+                    class_obj = Class.objects.filter(
+                        name__iexact=class_name,
+                        section__iexact=section,
+                        school_id=school_id,
+                    ).order_by('-created_at').first()
+                    if not class_obj:
+                        class_obj = Class.objects.create(
+                            name=class_name,
+                            section=section,
+                            school_id=school_id,
+                            school_name=getattr(teacher, 'school_name', None) or '',
+                            academic_year='2025-2026',
+                            teacher=teacher,
+                            priority=0,
+                        )
+                    data['class_id'] = class_obj.id
+                except Exception as e:
+                    return Response(
+                        {'detail': f'Could not find or create class for "{class_name}" - "{section}": {e}', 'errors': {'class_id': [str(e)]}},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+        # Remove extra keys so serializer only sees allowed fields
+        for key in ('class_name', 'target_class', 'section', 'target_section'):
+            data.pop(key, None)
+
+        serializer = self.get_serializer(data=data)
         if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            err_msg = '; '.join(
+                f'{k}: {v[0]}' if isinstance(v, list) else f'{k}: {v}'
+                for k, v in serializer.errors.items()
+            )
+            return Response(
+                {'detail': err_msg, 'errors': serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         
         self.perform_create(serializer)
         headers = self.get_success_headers(serializer.data)
@@ -3077,10 +3358,12 @@ class TimetableViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         except Teacher.DoesNotExist:
             return Response({'error': f'Teacher {teacher_id} not found'}, status=status.HTTP_404_NOT_FOUND)
         
-        # Delete all timetables for this teacher
-        deleted_info = Timetable.objects.filter(teacher=teacher).delete()
+        # Delete timetable exceptions first (they reference timetables), then timetables
+        timetables_qs = Timetable.objects.filter(teacher=teacher)
+        TimetableException.objects.filter(timetable__in=timetables_qs).delete()
+        deleted_info = timetables_qs.delete()
         deleted_count = deleted_info[0] if deleted_info else 0
-        
+
         return Response({
             'message': f'Deleted {deleted_count} timetable entries for teacher {teacher.first_name} {teacher.last_name}',
             'deleted_count': deleted_count
@@ -3097,7 +3380,8 @@ class TimetableViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         if not isinstance(entry_ids, list):
             return Response({'error': 'entry_ids must be a list'}, status=status.HTTP_400_BAD_REQUEST)
         
-        # Delete the specified entries
+        # Delete timetable exceptions for these entries first, then the entries
+        TimetableException.objects.filter(timetable_id__in=entry_ids).delete()
         deleted_info = Timetable.objects.filter(id__in=entry_ids).delete()
         deleted_count = deleted_info[0] if deleted_info else 0
         
@@ -3105,3 +3389,28 @@ class TimetableViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             'message': f'Deleted {deleted_count} timetable entries',
             'deleted_count': deleted_count
         }, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], url_path='add-exception')
+    def add_exception(self, request):
+        """Cancel a recurring timetable entry on one specific date only (e.g. cancel only this Wednesday)."""
+        timetable_id = request.data.get('timetable_id')
+        date_str = request.data.get('date')
+        if not timetable_id or not date_str:
+            return Response(
+                {'error': 'timetable_id and date (YYYY-MM-DD) required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            timetable = Timetable.objects.get(pk=timetable_id)
+        except Timetable.DoesNotExist:
+            return Response({'error': 'Timetable entry not found'}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            from datetime import datetime
+            exc_date = datetime.strptime(date_str.strip()[:10], '%Y-%m-%d').date()
+        except (ValueError, TypeError):
+            return Response({'error': 'Invalid date; use YYYY-MM-DD'}, status=status.HTTP_400_BAD_REQUEST)
+        TimetableException.objects.get_or_create(timetable=timetable, date=exc_date)
+        return Response(
+            {'message': 'This occurrence is cancelled for the selected date.', 'created': True},
+            status=status.HTTP_201_CREATED,
+        )

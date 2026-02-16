@@ -111,3 +111,17 @@ def get_user_school(user):
             pass
     return None
 
+
+def get_school_name_by_id(school_id):
+    """
+    Return school_name for a given school_id (for populating school_name when only school_id is set).
+    Returns None if not found.
+    """
+    if not school_id:
+        return None
+    try:
+        school = School.objects.filter(school_id=school_id).values_list('school_name', flat=True).first()
+        return school
+    except Exception:
+        return None
+

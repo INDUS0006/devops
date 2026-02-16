@@ -743,7 +743,9 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                   Expanded(
                     child: Container(
                       color: const Color(0xFFF5F6FA),
-                      child: _buildMainContent(isMobile: true),
+                      child: SafeArea(
+                        child: _buildMainContent(isMobile: true),
+                      ),
                     ),
                   ),
                 ],
@@ -767,7 +769,9 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                 Expanded(
                   child: Container(
                     color: const Color(0xFFF5F6FA),
-                    child: _buildMainContent(isMobile: false),
+                    child: SafeArea(
+                      child: _buildMainContent(isMobile: false),
+                    ),
                   ),
                 ),
               ],
@@ -1672,12 +1676,14 @@ class _StudentManagementDialogState extends State<_StudentManagementDialog> {
         constraints: const BoxConstraints(maxWidth: 800, maxHeight: 700),
         padding: const EdgeInsets.all(24),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: MainAxisSize.max,
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Manage Students - ${widget.bus.busNumber}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                Expanded(
+                  child: Text('Manage Students - ${widget.bus.busNumber}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis, maxLines: 1),
+                ),
                 IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
               ],
             ),
@@ -1863,7 +1869,8 @@ class _StudentListForStopState extends State<_StudentListForStop> {
                   : _students.isEmpty
                       ? const Center(child: Text('No students assigned to this stop'))
                       : ListView.builder(
-                          shrinkWrap: false,
+                          shrinkWrap: true,
+                          physics: const ClampingScrollPhysics(),
                           itemCount: _students.length,
                           itemBuilder: (context, index) {
                             final student = _students[index];

@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 
 // --- CONSTANTS ---
 // Based on user request: Class 1 to 10
@@ -22,6 +25,8 @@ class Student {
   final dynamic id;
   final String name;
   final String rollNo;
+  /// Display student ID (e.g. STUD-001); from API student_id, fallback to rollNo.
+  final String studentId;
   final String avatarInitials;
   final DateTime? createdAt;
 
@@ -29,26 +34,30 @@ class Student {
     required this.id,
     required this.name,
     required this.rollNo,
+    required this.studentId,
     required this.avatarInitials,
     this.createdAt,
   });
 
   factory Student.fromJson(Map<String, dynamic> json) {
+    final rollNo = json['rollNo'] ?? 'N/A';
     return Student(
       id: json['id'],
       name: json['name'] ?? 'Unknown',
-      rollNo: json['rollNo'] ?? 'N/A',
+      rollNo: rollNo,
+      studentId: json['student_id']?.toString() ?? rollNo,
       avatarInitials: json['avatarInitials'] ?? '?',
       createdAt: json['created_at'] != null ? DateTime.parse(json['created_at']).toLocal() : null,
     );
   }
 }
 
-enum AttendanceStatus { present, absent, late }
+enum AttendanceStatus { notMarked, present, absent, late }
 
 extension AttendanceStatusExtension on AttendanceStatus {
   String get displayName {
     switch (this) {
+      case AttendanceStatus.notMarked: return 'Not Marked';
       case AttendanceStatus.present: return 'Present';
       case AttendanceStatus.absent: return 'Absent';
       case AttendanceStatus.late: return 'Late';
@@ -57,6 +66,7 @@ extension AttendanceStatusExtension on AttendanceStatus {
 
   Color get color {
     switch (this) {
+      case AttendanceStatus.notMarked: return Colors.grey.shade700;
       case AttendanceStatus.present: return Colors.green.shade700;
       case AttendanceStatus.absent: return Colors.red.shade700;
       case AttendanceStatus.late: return Colors.orange.shade700;
@@ -65,9 +75,10 @@ extension AttendanceStatusExtension on AttendanceStatus {
 
   Color get backgroundColor {
     switch (this) {
+      case AttendanceStatus.notMarked: return Colors.grey.shade100;
       case AttendanceStatus.present: return Colors.green.shade100;
-      case AttendanceStatus.absent: return Colors.red.shade100; // Fixed: consistent with others
-      case AttendanceStatus.late: return Colors.orange.shade100; // Fixed
+      case AttendanceStatus.absent: return Colors.red.shade100;
+      case AttendanceStatus.late: return Colors.orange.shade100;
     }
   }
 }
@@ -118,7 +129,7 @@ class AttendanceDashboard extends StatefulWidget {
 class _AttendanceDashboardState extends State<AttendanceDashboard> {
   // State
   String? _selectedClass;
-  String? _selectedSection;
+  final TextEditingController _sectionController = TextEditingController();
   DateTime _selectedDate = DateTime.now();
   
   // Helper to check if selected date is today
@@ -129,13 +140,7 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
            _selectedDate.day == now.day;
   }
   
-  // Restriction logic: Only lock 1 hour AFTER marking attendance
-  bool get _isEditable {
-    // Simply allow editing for the entire current day
-    return _isToday;
-    
-    // Previous logic (locked after 1hr) removed to allow corrections
-  }
+  bool get _isEditable => _canEdit && _isToday;
   
   int? _currentClassId; // To store the class ID returned by backend for saving
   
@@ -143,19 +148,67 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
   final Map<dynamic, AttendanceStatus> _attendanceRecords = {};
   final Map<dynamic, String> _remarks = {};
   bool _isLoading = false;
-  // _isClassLocked removed
-  
-  // API Config
+  DateTime? _markedAt;
+  bool _canEdit = true;
+  String? _markedByTeacherName;
+  Timer? _editCountdownTimer;
+
   final String _baseUrl = 'http://127.0.0.1:8000/api/teacher';
+
+  /// One-hour edit window: expiry time after marked_at
+  DateTime? get _editExpiresAt =>
+      _markedAt == null ? null : _markedAt!.add(const Duration(hours: 1));
+
+  /// Remaining time until edit access expires (null if no marked_at or already expired)
+  Duration? get _remainingEditDuration {
+    final expires = _editExpiresAt;
+    if (expires == null) return null;
+    final now = DateTime.now();
+    final remaining = expires.difference(now);
+    return remaining.isNegative ? Duration.zero : remaining;
+  }
+
+  String get _remainingEditText {
+    final d = _remainingEditDuration;
+    if (d == null) return '';
+    if (d.inSeconds <= 0) return 'Edit access expired (1 hour limit)';
+    if (d.inMinutes >= 1) return 'Edit access expires in: ${d.inMinutes} min';
+    return 'Edit access expires in: ${d.inSeconds} sec';
+  }
+
+  void _startEditCountdownTimer() {
+    _editCountdownTimer?.cancel();
+    if (_markedAt == null || !_canEdit) return;
+    _editCountdownTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!mounted) {
+        _editCountdownTimer?.cancel();
+        return;
+      }
+      final remaining = _remainingEditDuration;
+      if (remaining != null && remaining.inSeconds <= 0) {
+        _editCountdownTimer?.cancel();
+        setState(() => _canEdit = false);
+        return;
+      }
+      setState(() {});
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     // Initialize with null to force user selection
     _selectedClass = null;
-    _selectedSection = null;
+    _sectionController.clear();
     _fetchTeacherProfile(); // Check for assigned class
     // _fetchStudents(); // Don't fetch until selection is made
+  }
+
+  @override
+  void dispose() {
+    _editCountdownTimer?.cancel();
+    _sectionController.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchTeacherProfile() async {
@@ -188,7 +241,7 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
   }
 
   Future<void> _fetchStudents() async {
-    if (_selectedClass == null || _selectedSection == null) return;
+    if (_selectedClass == null || _sectionController.text.trim().isEmpty) return;
 
     setState(() => _isLoading = true);
     
@@ -199,7 +252,7 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
       final  uri = Uri.parse('$_baseUrl/attendance/get_students_for_attendance/').replace(
         queryParameters: {
           'class_name': _selectedClass,
-          'section': _selectedSection,
+          'section': _sectionController.text.trim(),
           'date': dateStr,
         }
       );
@@ -210,23 +263,27 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
         final data = jsonDecode(response.body);
         _currentClassId = data['class_id'];
         final List<dynamic> studentsJson = data['students'];
-        
+        final markedAtStr = data['marked_at'];
+        final canEdit = data['can_edit'] == true;
+        final markedByName = data['marked_by_teacher_name']?.toString();
+
         setState(() {
+          _markedAt = markedAtStr != null ? DateTime.tryParse(markedAtStr)?.toLocal() : null;
+          _canEdit = canEdit;
+          _markedByTeacherName = markedByName;
           _students = studentsJson.map((json) => Student.fromJson(json)).toList();
-          
-          // Clear and repopulate local state
+          _startEditCountdownTimer();
           _attendanceRecords.clear();
           _remarks.clear();
-          
           for (var json in studentsJson) {
             final id = json['id'];
-            // Map backend status string to Enum
-            AttendanceStatus status = AttendanceStatus.present;
-            if (json['status'] == 'absent') status = AttendanceStatus.absent;
-            if (json['status'] == 'late') status = AttendanceStatus.late;
-            
+            AttendanceStatus status = AttendanceStatus.notMarked;
+            final s = json['status']?.toString();
+            if (s == 'present') status = AttendanceStatus.present;
+            else if (s == 'absent') status = AttendanceStatus.absent;
+            else if (s == 'late') status = AttendanceStatus.late;
             _attendanceRecords[id] = status;
-            _remarks[id] = json['remarks'] ?? ''; 
+            _remarks[id] = json['remarks'] ?? '';
           }
         });
       } else {
@@ -249,9 +306,10 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
       
       final List<Map<String, dynamic>> records = [];
       _attendanceRecords.forEach((studentId, status) {
+        if (status == AttendanceStatus.notMarked) return;
         records.add({
           'student_id': studentId,
-          'status': status.name, // 'present', 'absent', 'late'
+          'status': status.name,
           'remarks': _remarks[studentId] ?? '',
         });
       });
@@ -271,7 +329,7 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
       if (response.statusCode == 200) {
         setState(() {
           _selectedClass = null;
-          _selectedSection = null;
+          _sectionController.clear();
           _students = [];
         });
         ScaffoldMessenger.of(context).showSnackBar(
@@ -306,9 +364,8 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
     int present = 0;
     int absent = 0;
     int late = 0;
-
     for (var student in _students) {
-      final status = _attendanceRecords[student.id] ?? AttendanceStatus.present;
+      final status = _attendanceRecords[student.id] ?? AttendanceStatus.notMarked;
       if (status == AttendanceStatus.present) present++;
       else if (status == AttendanceStatus.absent) absent++;
       else if (status == AttendanceStatus.late) late++;
@@ -377,9 +434,10 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
           children: [
             _buildControlsCard(context),
             const SizedBox(height: 20),
@@ -388,12 +446,13 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
               : _buildMainContent(),
           ],
         ),
+        ),
       ),
     );
   }
 
   Widget _buildMainContent() {
-    if (_selectedClass == null || _selectedSection == null) {
+    if (_selectedClass == null || _sectionController.text.trim().isEmpty) {
       return Center(
         child: Column(
           children: [
@@ -411,8 +470,40 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
     }
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildStatsGrid(),
+        if (_markedAt != null) ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Marked at: ${DateFormat('dd MMM yyyy, hh:mm a').format(_markedAt!)}${_markedByTeacherName != null && _markedByTeacherName!.isNotEmpty ? ' by $_markedByTeacherName' : ''}',
+                  style: const TextStyle(
+                    color: Colors.red,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _remainingEditText.isNotEmpty
+                      ? _remainingEditText
+                      : 'Edit access: ${_canEdit ? "allowed" : "expired (1 hour limit)"}',
+                  style: const TextStyle(
+                    color: Colors.red,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         _buildAttendanceList(),
       ],
     );
@@ -456,21 +547,21 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
                     disabledHint: null, // Removed
                   ),
                 ),
-                // Section Dropdown
+                // Section Text Field (first letter uppercase)
                 SizedBox(
                   width: isWide ? 150 : (MediaQuery.of(context).size.width / 2 - 32),
-                  child: DropdownButtonFormField<String>(
-                    decoration: const InputDecoration(labelText: 'Section', border: OutlineInputBorder()),
-                    value: _selectedSection,
-                    items: allSections.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                    onChanged: (val) {
-                      setState(() {
-                        _selectedSection = val;
-                        _fetchStudents();
-                      });
+                  child: TextFormField(
+                    controller: _sectionController,
+                    textCapitalization: TextCapitalization.none,
+                    inputFormatters: [FirstLetterUpperCaseFormatter()],
+                    decoration: const InputDecoration(
+                      labelText: 'Section',
+                      hintText: 'e.g. A, B',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (_) {
+                      setState(() => _fetchStudents());
                     },
-                    style: const TextStyle(color: Colors.black),
-                    disabledHint: null, // Removed
                   ),
                 ),
                 // Date Picker
@@ -692,7 +783,7 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Roll No: ${student.rollNo}',
+                        'Student ID: ${student.studentId}',
                         style: TextStyle(color: Colors.grey.shade600, fontSize: 13, fontStyle: FontStyle.italic),
                       ),
                     ],
@@ -728,10 +819,12 @@ class _AttendanceDashboardState extends State<AttendanceDashboard> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
+                    Expanded(child: _buildStatusButton(student, AttendanceStatus.notMarked, 'Not Marked', Colors.grey)),
+                    const SizedBox(width: 8),
                     Expanded(child: _buildStatusButton(student, AttendanceStatus.present, 'Present', Colors.green)),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(child: _buildStatusButton(student, AttendanceStatus.absent, 'Absent', Colors.red)),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(child: _buildStatusButton(student, AttendanceStatus.late, 'Late', Colors.orange)),
                   ],
                 ),

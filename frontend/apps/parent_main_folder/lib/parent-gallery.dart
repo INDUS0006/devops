@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:core/api/api_service.dart';
-import 'package:http/http.dart' as http;
-import 'dart:typed_data';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:core/api/endpoints.dart';
+import 'services/api_service.dart';
+import 'services/download_service.dart';
 
 void main() => runApp(
   const MaterialApp(
@@ -63,6 +61,15 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
     _loadGalleryData();
   }
 
+  static const String _mediaBase = 'http://127.0.0.1:8000';
+
+  static String _fullImageUrl(String? url) {
+    if (url == null || url.isEmpty) return '';
+    if (url.startsWith('http')) return url;
+    final path = url.startsWith('/') ? url : '/$url';
+    return '$_mediaBase$path';
+  }
+
   @override
   Future<void> _loadGalleryData() async {
     setState(() {
@@ -70,79 +77,79 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
     });
 
     try {
-      final apiService = ApiService();
-      
-      // Fetch galleries
-      final galleryResponse = await apiService.get('/management-admin/galleries/');
-      
+      final galleriesJson = await ApiService.fetchSchoolGallery();
       final List<GalleryPhoto> fetchedItems = [];
-      
-      // 1. Process Galleries
-      if (galleryResponse.success && galleryResponse.data != null) {
-        List<dynamic> galleriesJson = _parseResponseList(galleryResponse.data);
-        
+
+      if (galleriesJson != null) {
         for (var galleryJson in galleriesJson) {
+          final raw = galleryJson is Map ? galleryJson as Map<String, dynamic> : null;
+          if (raw == null) continue;
+
           List<String> imageUrls = [];
-          if (galleryJson['images'] != null && galleryJson['images'] is List) {
-            for (var imageData in galleryJson['images']) {
-              String imageUrl = imageData['image'];
-              // Make relative URLs absolute
-              if (!imageUrl.startsWith('http')) {
-                imageUrl = 'http://localhost:8000$imageUrl';
+          if (raw['images'] != null && raw['images'] is List) {
+            for (var imageData in raw['images']) {
+              final img = imageData is Map ? imageData as Map<String, dynamic> : null;
+              if (img == null) continue;
+              final imageUrl = img['image']?.toString();
+              if (imageUrl != null && imageUrl.isNotEmpty) {
+                imageUrls.add(_fullImageUrl(imageUrl));
               }
-              imageUrls.add(imageUrl);
             }
           }
-          
+
           fetchedItems.add(GalleryPhoto(
-            id: galleryJson['id'] ?? 0,
-            photoId: galleryJson['photo_id'] ?? '',
-            title: galleryJson['title'] ?? '',
-            category: galleryJson['category']?.toLowerCase() ?? 'other',
-            description: galleryJson['description'] ?? '',
-            date: galleryJson['date'] != null 
-                ? DateTime.parse(galleryJson['date']) 
+            id: raw['id'] is int ? raw['id'] as int : int.tryParse(raw['id']?.toString() ?? '0') ?? 0,
+            photoId: raw['photo_id']?.toString() ?? '',
+            title: raw['title']?.toString() ?? '',
+            category: (raw['category']?.toString() ?? 'other').toLowerCase(),
+            description: raw['description']?.toString() ?? '',
+            date: raw['date'] != null
+                ? DateTime.tryParse(raw['date'].toString()) ?? DateTime.now()
                 : DateTime.now(),
-            photographer: galleryJson['photographer'] ?? '',
-            location: galleryJson['location'] ?? '',
-            emoji: galleryJson['emoji'] ?? '📷',
-            isFavorite: galleryJson['is_favorite'] ?? false,
+            photographer: raw['photographer']?.toString() ?? '',
+            location: raw['location']?.toString() ?? '',
+            emoji: raw['emoji']?.toString() ?? '📷',
+            isFavorite: raw['is_favorite'] == true,
             imageUrls: imageUrls,
           ));
         }
       }
 
-
-      
       setState(() {
         photos = fetchedItems;
         _isLoading = false;
       });
-      
     } catch (e) {
       setState(() {
         _isLoading = false;
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading data: $e')),
+          SnackBar(content: Text('Error loading gallery: $e')),
         );
       }
     }
   }
 
-  // Helper to standardise response parsing
-  List<dynamic> _parseResponseList(dynamic data) {
-    if (data is Map && data.containsKey('results')) {
-      return data['results'] as List<dynamic>;
-    } else if (data is Map && data.containsKey('data')) {
-      return data['data'] as List<dynamic>;
-    } else if (data is List) {
-      return data as List<dynamic>;
-    } else if (data is Map) {
-      return [data];
+  Future<void> _downloadImage(BuildContext context, String imageUrl, String suggestedName) async {
+    if (imageUrl.isEmpty) return;
+    try {
+      final name = suggestedName.replaceAll(RegExp(r'[^\w\s\-.]'), '_');
+      final hasImageExtension = RegExp(r'\.(jpg|jpeg|png|gif)$', caseSensitive: false).hasMatch(name);
+      final fileName = hasImageExtension ? name : '$name.jpg';
+      await DownloadService.downloadCertificate(imageUrl, fileName);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo saved to gallery')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Download failed: $e')),
+        );
+      }
     }
-    return [];
   }
 
   DateTime _parseActivityDate(String? schedule) {
@@ -570,6 +577,7 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
   // Old card method, kept for the grid view
   Widget _buildGalleryCard(GalleryPhoto photo) {
     final dateFormatter = DateFormat('MMM dd, yyyy');
+    final hasImages = photo.imageUrls.isNotEmpty;
     return GestureDetector(
       onTap: () => _showImageModal(photo),
       child: Card(
@@ -578,49 +586,75 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Image/Emoji Placeholder Area
+            // Image/Emoji Placeholder Area with Download overlay
             Expanded(
               flex: 3,
-              child: Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  gradient: photo.imageUrls.isEmpty ? const LinearGradient(
-                    colors: [Color(0xff667eea), Color(0xff764ba2)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ) : null,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                ),
-                child: photo.imageUrls.isNotEmpty
-                    ? ClipRRect(
-                        borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                        child: Image.network(
-                          photo.imageUrls.first,
-                          width: double.infinity,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [Color(0xff667eea), Color(0xff764ba2)],
-                                ),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  photo.emoji,
-                                  style: const TextStyle(fontSize: 50, color: Colors.white),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      )
-                    : Center(
-                        child: Text(
-                          photo.emoji,
-                          style: const TextStyle(fontSize: 50, color: Colors.white),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      gradient: !hasImages ? const LinearGradient(
+                        colors: [Color(0xff667eea), Color(0xff764ba2)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ) : null,
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                    ),
+                    child: hasImages
+                        ? ClipRRect(
+                            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                            child: Image.network(
+                              photo.imageUrls.first,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) {
+                                return Container(
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [Color(0xff667eea), Color(0xff764ba2)],
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      photo.emoji,
+                                      style: const TextStyle(fontSize: 50, color: Colors.white),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          )
+                        : Center(
+                            child: Text(
+                              photo.emoji,
+                              style: const TextStyle(fontSize: 50, color: Colors.white),
+                            ),
+                          ),
+                  ),
+                  if (hasImages)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Material(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(20),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () => _downloadImage(
+                            context,
+                            photo.imageUrls.first,
+                            'gallery_${photo.id}_${photo.title}_1',
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.all(8.0),
+                            child: Icon(Icons.download, color: Colors.white, size: 22),
+                          ),
                         ),
                       ),
+                    ),
+                ],
               ),
             ),
 
@@ -707,8 +741,11 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
     showDialog(
       context: context,
       barrierColor: Colors.black,
-      builder: (context) {
-        return _FullScreenImageViewer(photo: photo);
+      builder: (dialogContext) {
+        return _FullScreenImageViewer(
+          photo: photo,
+          onDownload: (url, name) => _downloadImage(dialogContext, url, name),
+        );
       },
     );
   }
@@ -740,8 +777,9 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
         ),
         actions: const [],
       ),
-      body: SingleChildScrollView(
-        child: Column(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 1. Mobile Stat Cards (Horizontal Scrollable)
@@ -773,6 +811,7 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
             const SizedBox(height: 20), // Bottom padding
           ],
         ),
+        ),
       ),
     );
   }
@@ -781,8 +820,9 @@ class _SchoolGalleryPageState extends State<SchoolGalleryPage> {
 // Full-screen image viewer widget
 class _FullScreenImageViewer extends StatefulWidget {
   final GalleryPhoto photo;
+  final void Function(String imageUrl, String fileName) onDownload;
 
-  const _FullScreenImageViewer({required this.photo});
+  const _FullScreenImageViewer({required this.photo, required this.onDownload});
 
   @override
   State<_FullScreenImageViewer> createState() => _FullScreenImageViewerState();
@@ -931,7 +971,7 @@ class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
               ),
             ),
 
-          // Top bar with title and close button
+          // Top bar with title, download, and close button
           Positioned(
             top: 0,
             left: 0,
@@ -967,6 +1007,17 @@ class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (hasImages)
+                    IconButton(
+                      icon: const Icon(Icons.download, color: Colors.white, size: 26),
+                      tooltip: 'Download photo',
+                      onPressed: () {
+                        final url = widget.photo.imageUrls[_currentPage];
+                        final name = 'gallery_${widget.photo.id}_${_currentPage + 1}_${widget.photo.title}.jpg'
+                            .replaceAll(RegExp(r'[^\w\s\-.]'), '_');
+                        widget.onDownload(url, name);
+                      },
+                    ),
                   IconButton(
                     icon: const Icon(Icons.close, color: Colors.white, size: 30),
                     onPressed: () => Navigator.of(context).pop(),
@@ -1094,7 +1145,7 @@ class _FullScreenImageViewerState extends State<_FullScreenImageViewer> {
                           final uri = Uri.parse(currentImageUrl);
                           
                           if (await canLaunchUrl(uri)) {
-                             await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
                           } else {
                              throw Exception('Could not launch $currentImageUrl');
                           }

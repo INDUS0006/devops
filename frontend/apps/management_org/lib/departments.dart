@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'main.dart' as app;
 import 'dashboard.dart';
 import 'fees.dart';
 import 'package:core/api/api_service.dart';
@@ -129,11 +128,16 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
   bool _sortAscending = true;
   bool _isLoading = false;
   String? _errorMessage;
+  /// Subject (e.g. Telugu) -> list of teacher full names for that subject
+  Map<String, List<String>> _subjectToTeachers = {};
+  bool _teachersLoading = false;
+  int _totalTeacherCount = 0;
 
   @override
   void initState() {
     super.initState();
     _loadDepartments();
+    _loadTeachersBySubject();
   }
 
   Future<void> _loadDepartments() async {
@@ -209,58 +213,75 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
     });
   }
 
+  Future<void> _loadTeachersBySubject() async {
+    if (!mounted) return;
+    setState(() => _teachersLoading = true);
+    try {
+      final apiService = ApiService();
+      await apiService.initialize();
+      final response = await apiService.get(Endpoints.teachers);
+      final Map<String, List<String>> departmentToNames = {};
+      if (response.success && response.data != null) {
+        List<dynamic> list = [];
+        if (response.data is List) {
+          list = response.data as List;
+        } else if (response.data is Map && (response.data as Map)['results'] != null) {
+          list = (response.data as Map)['results'] as List;
+        }
+        for (final item in list) {
+          if (item is! Map<String, dynamic>) continue;
+          final first = (item['first_name'] ?? item['user']?['first_name'] ?? '').toString().trim();
+          final last = (item['last_name'] ?? item['user']?['last_name'] ?? '').toString().trim();
+          final name = '$first $last'.trim();
+          if (name.isEmpty) continue;
+
+          // Use department name from API (same as entered when adding teacher) - department_name from linked Department
+          String deptName = (item['department_name'] ?? '').toString().trim();
+          if (deptName.isEmpty) deptName = 'Not specified';
+          departmentToNames.putIfAbsent(deptName, () => []).add(name);
+        }
+        int total = list.length;
+        if (mounted) setState(() {
+          _subjectToTeachers = departmentToNames;
+          _totalTeacherCount = total;
+        });
+      } else if (mounted) {
+        setState(() {
+          _subjectToTeachers = departmentToNames;
+          _totalTeacherCount = 0;
+        });
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _teachersLoading = false);
+  }
+
   Map<String, dynamic> _getStats() {
-    final totalFaculty =
-        _allDepartments.fold(0, (sum, dept) => sum + dept.faculty);
     final totalStudents =
         _allDepartments.fold(0, (sum, dept) => sum + dept.students);
     final totalCourses =
         _allDepartments.fold(0, (sum, dept) => sum + dept.courses);
-    final avgFacultyPerDept = _allDepartments.isEmpty ? 0 : totalFaculty / _allDepartments.length;
-
     return {
-      'totalDepartments': _allDepartments.length,
-      'totalFaculty': totalFaculty,
+      'totalDepartments': _subjectToTeachers.length,
+      'totalFaculty': _totalTeacherCount,
       'totalStudents': totalStudents,
       'totalCourses': totalCourses,
-      'avgFaculty': avgFacultyPerDept.round(),
-      'facultySatisfaction': '92%',
-      'studentSuccessRate': '88%',
+      'avgFaculty': _subjectToTeachers.isEmpty ? 0 : _totalTeacherCount ~/ _subjectToTeachers.length,
     };
   }
 
-  Future<void> _addDepartment(Department department) async {
-    setState(() {
-      _isLoading = true;
-    });
-    try {
-      final apiService = ApiService();
-      await apiService.initialize();
-      final response = await apiService.post(Endpoints.departments, body: department.toJson());
-      if (response.success) {
-        await _loadDepartments();
-      } else {
-        if (mounted) {
-          final parsed = parseValidationErrors(data: response.data, errorMessage: response.error);
-          final msg = parsed.fieldErrors.isEmpty
-              ? parsed.generalMessage
-              : '${parsed.generalMessage}\n${parsed.fieldErrors.entries.map((e) => '${e.key}: ${e.value}').join('\n')}';
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(msg), backgroundColor: Colors.red, behavior: SnackBarBehavior.floating),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error adding department: $e'), backgroundColor: Colors.red),
-        );
-      }
-    } finally {
-      setState(() {
-        _isLoading = false;
-      });
+  List<MapEntry<String, List<String>>> get _filteredSubjectEntries {
+    var entries = _subjectToTeachers.entries.toList();
+    if (_searchQuery.isNotEmpty) {
+      final q = _searchQuery.toLowerCase();
+      entries = entries.where((e) => e.key.toLowerCase().contains(q)).toList();
     }
+    if (_sortBy == 'faculty') {
+      entries.sort((a, b) => b.value.length.compareTo(a.value.length));
+    } else {
+      entries.sort((a, b) => a.key.compareTo(b.key));
+    }
+    if (!_sortAscending) entries = entries.reversed.toList();
+    return entries;
   }
 
   Future<void> _updateDepartment(Department updatedDepartment) async {
@@ -341,29 +362,6 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
     }
   }
 
-  void _exportData() {
-    final csv = StringBuffer();
-    csv.writeln(
-        'ID,Name,Code,Head,Email,Phone,Faculty,Students,Courses,Established Date');
-    for (final dept in _filteredDepartments) {
-      csv.writeln(
-          '${dept.id},${dept.name},${dept.code},${dept.head},${dept.email},${dept.phone ?? 'N/A'},${dept.faculty},${dept.students},${dept.courses},${dept.establishedDate != null ? DateFormat('yyyy-MM-dd').format(dept.establishedDate!) : 'N/A'}');
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-            'Export ready! ${_filteredDepartments.length} records prepared.'),
-        action: SnackBarAction(
-          label: 'Copy',
-          onPressed: () {
-            // In a real app, you'd copy to clipboard or save to file
-          },
-        ),
-      ),
-    );
-  }
-
-
   Widget _buildUserInfo() {
     return SchoolProfileHeader(apiService: ApiService());
   }
@@ -411,11 +409,6 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
   @override
   Widget build(BuildContext context) {
     final stats = _getStats();
-    final gradient = const LinearGradient(
-      colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-    );
 
     return Scaffold(
       body: Row(
@@ -454,19 +447,19 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
                           ),
                         ),
                       ),
-                    // Stats Overview
+                    // Stats Overview (subjects count + total faculty from teachers) - same height as buses stat cards
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
                       child: GridView.count(
-                        crossAxisCount: 4,
-                        childAspectRatio: 1.35,
+                        crossAxisCount: 2,
+                        childAspectRatio: 2.5,
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         crossAxisSpacing: 20,
                         mainAxisSpacing: 20,
                         children: [
                           _StatCard(
-                            label: 'Total Departments',
+                            label: 'Total Subjects',
                             value: stats['totalDepartments']!.toString(),
                             icon: '🏢',
                             color: const Color(0xFF667EEA),
@@ -477,311 +470,101 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
                             icon: '👨‍🏫',
                             color: Colors.green,
                           ),
-                          _StatCard(
-                            label: 'Total Courses',
-                            value: stats['totalCourses']!.toString(),
-                            icon: '📚',
-                            color: Colors.orange,
-                          ),
-                          _StatCard(
-                            label: 'Total Students',
-                            value: stats['totalStudents']!.toString(),
-                            icon: '👥',
-                            color: Colors.blue,
-                          ),
                         ],
                       ),
                     ),
-                    // Search and Sort
+                    // Search bar only
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: IgnorePointer(
-                              ignoring: ApiService().userRole == 'financial',
-                              child: Opacity(
-                                opacity: ApiService().userRole == 'financial' ? 0.5 : 1.0,
-                                child: TextField(
-                                  decoration: InputDecoration(
-                                    hintText: 'Search departments...',
-                                    prefixIcon: const Icon(Icons.search),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                  ),
-                                  onChanged: (value) {
-                                    setState(() {
-                                      _searchQuery = value;
-                                    });
-                                    _filterDepartments();
-                                  },
-                                ),
+                      child: IgnorePointer(
+                        ignoring: ApiService().userRole == 'financial',
+                        child: Opacity(
+                          opacity: ApiService().userRole == 'financial' ? 0.5 : 1.0,
+                          child: TextField(
+                            decoration: InputDecoration(
+                              hintText: 'Search subjects...',
+                              prefixIcon: const Icon(Icons.search),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
                               ),
+                              filled: true,
+                              fillColor: Colors.white,
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: Colors.grey[300]!),
-                            ),
-                            child: DropdownButton<String>(
-                              value: _sortBy,
-                              underline: const SizedBox(),
-                              items: const [
-                                DropdownMenuItem(
-                                    value: 'name', child: Text('Sort by Name')),
-                                DropdownMenuItem(
-                                    value: 'code', child: Text('Sort by Code')),
-                                DropdownMenuItem(
-                                    value: 'faculty',
-                                    child: Text('Sort by Faculty')),
-                                DropdownMenuItem(
-                                    value: 'students',
-                                    child: Text('Sort by Students')),
-                              ],
-                              onChanged: (value) {
-                                setState(() {
-                                  _sortBy = value!;
-                                  _sortDepartments();
-                                });
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          IconButton(
-                            icon: Icon(_sortAscending
-                                ? Icons.arrow_upward
-                                : Icons.arrow_downward),
-                            onPressed: () {
+                            onChanged: (value) {
                               setState(() {
-                                _sortAscending = !_sortAscending;
-                                _sortDepartments();
+                                _searchQuery = value;
                               });
                             },
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              padding: const EdgeInsets.all(12),
-                            ),
-                            tooltip: 'Sort Order',
                           ),
-                          if (ApiService().userRole != 'financial') ...[
-                            const SizedBox(width: 10),
-                            ElevatedButton.icon(
-                              onPressed: () => _showAddDepartmentDialog(context),
-                              icon: const Icon(Icons.add, color: Colors.white, size: 20),
-                              label: const Text(
-                                'Add New Department',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF40C057),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 20, vertical: 16),
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
-                    // Main Content Grid
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Departments Grid
-                        Expanded(
-                          flex: 2,
-                          child: _isLoading
-                              ? const Center(child: CircularProgressIndicator())
-                              : _errorMessage != null
-                                  ? Center(
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          const Icon(Icons.error_outline, size: 48, color: Colors.red),
-                                          const SizedBox(height: 16),
-                                          Text(_errorMessage!, style: const TextStyle(color: Colors.red)),
-                                          const SizedBox(height: 16),
-                                          ElevatedButton(
-                                            onPressed: _loadDepartments,
-                                            child: const Text('Retry'),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  : _filteredDepartments.isEmpty
-                                      ? Container(
-                                          padding: const EdgeInsets.all(20),
-                                          child: Center(
-                                            child: Column(
-                                              mainAxisAlignment: MainAxisAlignment.center,
-                                              children: [
-                                                Icon(Icons.business_outlined,
-                                                    size: 64, color: Colors.grey[400]),
-                                                const SizedBox(height: 16),
-                                                Text(
-                                                  'No departments found',
-                                                  style: TextStyle(
-                                                    fontSize: 18,
-                                                    color: Colors.grey[600],
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        )
-                                      : LayoutBuilder(
-                                          builder: (context, constraints) {
-                                            int crossAxisCount = 4;
-                                            if (constraints.maxWidth < 600) {
-                                              crossAxisCount = 1;
-                                            } else if (constraints.maxWidth < 900) {
-                                              crossAxisCount = 2;
-                                            } else if (constraints.maxWidth < 1200) {
-                                              crossAxisCount = 3;
-                                            }
-
-                                            return GridView.builder(
-                                              shrinkWrap: true,
-                                              physics: const NeverScrollableScrollPhysics(),
-                                              padding: const EdgeInsets.all(20),
-                                              gridDelegate:
-                                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                                crossAxisCount: crossAxisCount,
-                                                crossAxisSpacing: 20,
-                                                mainAxisSpacing: 20,
-                                                mainAxisExtent: 260,
-                                              ),
-                                              itemCount: _filteredDepartments.length,
-                                              itemBuilder: (context, index) {
-                                                return _DepartmentCard(
-                                                  department: _filteredDepartments[index],
-                                                  onView: () => _viewDepartment(
-                                                      context, _filteredDepartments[index]),
-                                                  onEdit: () => _showEditDepartmentDialog(
-                                                      context,
-                                                      _filteredDepartments[index]),
-                                                  onDelete: () => _deleteDepartment(
-                                                      _filteredDepartments[index].id),
-                                                );
-                                              },
-                                            );
-                                          },
-                                        ),
-                        ),
-                        // Sidebar
-                        Container(
-                          width: 300,
-                          margin: const EdgeInsets.only(right: 20),
-                          child: Column(
-                            children: [
-                                // Quick Actions
-                                Container(
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(alpha: 0.05),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
+                    // Subject cards grid (one card per subject; faculty count and View from teachers)
+                    _teachersLoading
+                        ? const Padding(
+                            padding: EdgeInsets.all(48),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        : _filteredSubjectEntries.isEmpty
+                            ? Container(
+                                padding: const EdgeInsets.all(20),
+                                child: Center(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Text(
-                                        'Quick Actions',
+                                      Icon(Icons.menu_book,
+                                          size: 64, color: Colors.grey[400]),
+                                      const SizedBox(height: 16),
+                                      Text(
+                                        'No subjects yet. Add teachers with a subject to see cards here.',
                                         style: TextStyle(
                                           fontSize: 18,
-                                          fontWeight: FontWeight.bold,
+                                          color: Colors.grey[600],
                                         ),
-                                      ),
-                                      const SizedBox(height: 15),
-                                      if (ApiService().userRole != 'financial')
-                                        _QuickActionItem(
-                                          icon: Icons.add,
-                                          label: 'Add New Department',
-                                          onTap: () =>
-                                              _showAddDepartmentDialog(context),
-                                        ),
-                                      _QuickActionItem(
-                                        icon: Icons.bar_chart,
-                                        label: 'View Statistics',
-                                        onTap: () => _showStatisticsDialog(context),
-                                      ),
-                                      _QuickActionItem(
-                                        icon: Icons.upload,
-                                        label: 'Export Data',
-                                        onTap: _exportData,
-                                      ),
-                                      _QuickActionItem(
-                                        icon: Icons.people,
-                                        label: 'Manage Faculty',
-                                        onTap: () => _showFacultyManagementDialog(context),
+                                        textAlign: TextAlign.center,
                                       ),
                                     ],
                                   ),
                                 ),
-                                const SizedBox(height: 20),
-                                // Additional Stats
-                                Container(
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(12),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withValues(alpha: 0.05),
-                                        blurRadius: 10,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      _MiniStatCard(
-                                        icon: '📈',
-                                        number: stats['facultySatisfaction']!,
-                                        label: 'Faculty Satisfaction',
-                                      ),
-                                      const SizedBox(height: 15),
-                                      _MiniStatCard(
-                                        icon: '🎯',
-                                        number: stats['studentSuccessRate']!,
-                                        label: 'Student Success Rate',
-                                      ),
-                                      const SizedBox(height: 15),
-                                      _MiniStatCard(
-                                        icon: '👨‍🏫',
-                                        number: '${stats['avgFaculty']}',
-                                        label: 'Avg Faculty/Dept',
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
+                              )
+                            : LayoutBuilder(
+                                builder: (context, constraints) {
+                                  int crossAxisCount = 4;
+                                  if (constraints.maxWidth < 600) {
+                                    crossAxisCount = 1;
+                                  } else if (constraints.maxWidth < 900) {
+                                    crossAxisCount = 2;
+                                  } else if (constraints.maxWidth < 1200) {
+                                    crossAxisCount = 3;
+                                  }
+                                  final entries = _filteredSubjectEntries;
+                                  return GridView.builder(
+                                    shrinkWrap: true,
+                                    physics: const NeverScrollableScrollPhysics(),
+                                    padding: const EdgeInsets.all(20),
+                                    gridDelegate:
+                                        SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: crossAxisCount,
+                                      crossAxisSpacing: 20,
+                                      mainAxisSpacing: 20,
+                                      mainAxisExtent: 260,
+                                    ),
+                                    itemCount: entries.length,
+                                    itemBuilder: (context, index) {
+                                      final e = entries[index];
+                                      return _SubjectDepartmentCard(
+                                        subject: e.key,
+                                        facultyCount: e.value.length,
+                                        onView: () => _showTeachersForSubjectDialog(
+                                            context, e.key, e.value),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                    const SizedBox(height: 20),
                     ],
                   ),
                 ),
@@ -793,134 +576,43 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
     );
   }
 
-  Widget _buildSidebar() {
-    final gradient = const LinearGradient(
-      colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-    );
-
-    // Safe navigation helper for sidebar
-    void navigateToRoute(String route) {
-      final navigator = app.SchoolManagementApp.navigatorKey.currentState;
-      if (navigator != null) {
-        if (navigator.canPop() || route != '/dashboard') {
-          navigator.pushReplacementNamed(route);
-        } else {
-          navigator.pushNamed(route);
-        }
-      }
-    }
-
-    return Container(
-      width: 280,
-      decoration: BoxDecoration(
-        gradient: gradient,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 20,
-            offset: const Offset(2, 0),
+  void _showTeachersForSubjectDialog(BuildContext context, String subject, List<String> teacherNames) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Teachers - $subject'),
+        content: SizedBox(
+          width: 320,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${teacherNames.length} faculty',
+                  style: TextStyle(color: Colors.grey[600], fontSize: 14),
+                ),
+                const SizedBox(height: 12),
+                ...teacherNames.map((name) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.person_outline, size: 20, color: Color(0xFF667EEA)),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(name, style: const TextStyle(fontSize: 15))),
+                    ],
+                  ),
+                )),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
           ),
         ],
-      ),
-      child: SafeArea(
-        child: Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  width: 1.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.asset(
-                  'packages/management_org/assets/Vidyarambh.png',
-                  fit: BoxFit.contain,
-                  filterQuality: FilterQuality.high,
-                  errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      height: 120,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.school,
-                        size: 56,
-                        color: Color(0xFF667EEA),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  _NavItem(
-                    icon: '📊',
-                    title: 'Overview',
-                    isActive: false,
-                    onTap: () => navigateToRoute('/dashboard'),
-                  ),
-                  _NavItem(
-                    icon: '👨‍🏫',
-                    title: 'Teachers',
-                    onTap: () => navigateToRoute('/teachers'),
-                  ),
-                  _NavItem(
-                    icon: '👥',
-                    title: 'Students',
-                    onTap: () => navigateToRoute('/students'),
-                  ),
-                  _NavItem(
-                    icon: '🚌',
-                    title: 'Buses',
-                    onTap: () => navigateToRoute('/buses'),
-                  ),
-                  _NavItem(
-                    icon: '🎯',
-                    title: 'Activities',
-                    onTap: () => navigateToRoute('/activities'),
-                  ),
-                  _NavItem(
-                    icon: '📅',
-                    title: 'Events',
-                    onTap: () => navigateToRoute('/events'),
-                  ),
-                  _NavItem(
-                    icon: '📆',
-                    title: 'Calendar',
-                    onTap: () => navigateToRoute('/calendar'),
-                  ),
-                  _NavItem(
-                    icon: '🔔',
-                    title: 'Notifications',
-                    onTap: () => navigateToRoute('/notifications'),
-                  ),
-                  _NavItem(
-                    icon: '🛣️',
-                    title: 'Bus Routes',
-                    onTap: () => navigateToRoute('/bus-routes'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -929,21 +621,6 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
     showDialog(
       context: context,
       builder: (context) => _DepartmentDetailDialog(department: department),
-    );
-  }
-
-  void _showAddDepartmentDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => _DepartmentFormDialog(
-        onSave: (department) {
-          _addDepartment(department);
-          Navigator.of(context).pop();
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Department added successfully!')),
-          );
-        },
-      ),
     );
   }
 
@@ -963,105 +640,6 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
     );
   }
 
-  void _showStatisticsDialog(BuildContext context) {
-    final stats = _getStats();
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Department Statistics'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _StatRow('Total Departments', stats['totalDepartments']!.toString()),
-              _StatRow('Total Faculty', stats['totalFaculty']!.toString()),
-              _StatRow('Total Students', stats['totalStudents']!.toString()),
-              _StatRow('Total Courses', stats['totalCourses']!.toString()),
-              _StatRow('Average Faculty/Dept', stats['avgFaculty']!.toString()),
-              _StatRow('Faculty Satisfaction', stats['facultySatisfaction']!),
-              _StatRow('Student Success Rate', stats['studentSuccessRate']!),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showFacultyManagementDialog(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Faculty Management'),
-        content: const Text(
-            'Faculty Management Interface:\n\n• Assign faculty to departments\n• View faculty profiles\n• Manage teaching assignments\n• Track faculty performance\n• Schedule classes\n• Manage workloads'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              Navigator.pushReplacementNamed(context, '/teachers');
-            },
-            child: const Text('Go to Teachers'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  final String icon;
-  final String title;
-  final VoidCallback? onTap;
-  final bool isActive;
-
-  const _NavItem({
-    required this.icon,
-    required this.title,
-    this.onTap,
-    this.isActive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: isActive
-            ? Colors.white.withValues(alpha: 0.3)
-            : Colors.white.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        leading: Text(
-          icon,
-          style: const TextStyle(fontSize: 18),
-        ),
-        title: Text(
-          title,
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-            fontSize: 14,
-          ),
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        onTap: onTap,
-      ),
-    );
-  }
 }
 
 class _StatCard extends StatelessWidget {
@@ -1122,6 +700,95 @@ class _StatCard extends StatelessWidget {
 }
 
 
+class _SubjectDepartmentCard extends StatelessWidget {
+  final String subject;
+  final int facultyCount;
+  final VoidCallback onView;
+
+  const _SubjectDepartmentCard({
+    required this.subject,
+    required this.facultyCount,
+    required this.onView,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassContainer(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 55,
+                height: 55,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
+                  ),
+                ),
+                child: Center(
+                  child: Text(
+                    subject.isNotEmpty ? subject[0].toUpperCase() : '📖',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 15),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      subject,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF333333),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Department',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF666666),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _CardStatItem(
+            title: 'Total Faculty',
+            value: '$facultyCount Members',
+          ),
+          const SizedBox(height: 20),
+          _CardButton(
+            label: 'View',
+            colors: const [Color(0xFF667EEA), Color(0xFF764BA2)],
+            textColor: Colors.white,
+            onTap: onView,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DepartmentCard extends StatefulWidget {
   final Department department;
   final VoidCallback onView;
@@ -1129,7 +796,6 @@ class _DepartmentCard extends StatefulWidget {
   final VoidCallback onDelete;
 
   const _DepartmentCard({
-    super.key,
     required this.department,
     required this.onView,
     required this.onEdit,
@@ -1332,132 +998,6 @@ class _CardStatItem extends StatelessWidget {
               fontSize: 14,
               fontWeight: FontWeight.bold,
               color: Color(0xFF333333),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _QuickActionItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _QuickActionItem({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: const Color(0xFF667EEA).withValues(alpha: 0.1),
-          border: Border.all(
-            color: const Color(0xFF667EEA).withValues(alpha: 0.2),
-          ),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: const Color(0xFF667EEA)),
-            const SizedBox(width: 10),
-            Text(label),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniStatCard extends StatelessWidget {
-  final String icon;
-  final String number;
-  final String label;
-
-  const _MiniStatCard({
-    required this.icon,
-    required this.number,
-    required this.label,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      elevation: 3,
-      shadowColor: Colors.black.withValues(alpha: 0.1),
-      child: Padding(
-        padding: const EdgeInsets.all(15.0),
-        child: Row(
-          children: [
-            Text(icon, style: const TextStyle(fontSize: 24)),
-            const SizedBox(width: 15),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    number,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF333333),
-                    ),
-                  ),
-                  Text(
-                    label.toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Color(0xFF666666),
-                      letterSpacing: 0.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatRow extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _StatRow(this.label, this.value);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.grey[600],
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          Text(
-            value,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 16,
             ),
           ),
         ],

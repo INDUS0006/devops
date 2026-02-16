@@ -18,10 +18,12 @@ router.register(r'dashboard', views.StudentDashboardViewSet, basename='dashboard
 router.register(r'projects', views.StudentProjectViewSet, basename='project')
 router.register(r'tasks', views.StudentTaskViewSet, basename='task')
 router.register(r'grades', views.StudentGradeViewSet, basename='grade')
+router.register(r'study-materials', views.StudyMaterialViewSet, basename='studymaterial')
 
 
 urlpatterns = [
     path('student-profile/', views.student_profile, name='student-profile'),
+    path('school-gallery/', views.school_gallery, name='school-gallery'),
     path('bus-details/', views.bus_details, name='bus-details'),
     path('bus-attendance/', views.bus_attendance, name='bus-attendance'),
     path('school-details/', views.school_details, name='school-details'),

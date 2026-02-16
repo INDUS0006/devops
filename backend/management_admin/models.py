@@ -7,6 +7,7 @@ from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator, FileExtensionValidator, RegexValidator
 from django.core.exceptions import ValidationError
 from main_login.models import User
+from main_login.utils import get_school_name_by_id
 from super_admin.models import School
 
 
@@ -63,11 +64,11 @@ class File(models.Model):
             school_id = get_user_school_id(self.uploaded_by)
             if school_id:
                 self.school_id = school_id
-                # Get school name
                 school = get_user_school(self.uploaded_by)
                 if school:
                     self.school_name = school.school_name
-        
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
     
     def __str__(self):
@@ -1020,7 +1021,8 @@ class Fee(models.Model):
                     self.school_id = self.student.school.school_id
                 if not self.school_name or self.school_name != self.student.school.school_name:
                     self.school_name = self.student.school.school_name
-        
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         # Calculate due_amount: total_amount - paid_amount (always recalculate)
         from decimal import Decimal
         self.due_amount = Decimal(str(self.total_amount)) - Decimal(str(self.paid_amount))
@@ -1156,6 +1158,8 @@ class BusStop(models.Model):
                 self.school_id = self.bus.school.school_id
             if not self.school_name or self.school_name != self.bus.school.school_name:
                 self.school_name = self.bus.school.school_name
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
     
     def __str__(self):
@@ -1209,7 +1213,8 @@ class BusStopStudent(models.Model):
                 self.school_id = self.bus_stop.bus.school.school_id
             if not self.school_name or self.school_name != self.bus_stop.bus.school.school_name:
                 self.school_name = self.bus_stop.bus.school.school_name
-        
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         # Auto-set pickup_time and dropoff_time from stop times so they always match bus creation/update
         if self.bus_stop and self.bus_stop.stop_time:
             if self.bus_stop.route_type == 'morning':

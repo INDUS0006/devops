@@ -490,31 +490,51 @@ class ApiService {
     }
   }
 
-  /// Fetch current logged-in student's profile
-  static Future<Map<String, dynamic>?> fetchStudentProfile() async {
+  /// Fetch current logged-in student's profile (or parent's selected child; pass studentId for parent).
+  static Future<Map<String, dynamic>?> fetchStudentProfile({String? studentId}) async {
     try {
       final headers = await _getAuthHeaders();
-      final resp = await http
-          .get(Uri.parse('$parentBase/student-profile/'), headers: headers)
-          .timeout(const Duration(seconds: 30));
-      
-      print('Student profile API response: status=${resp.statusCode}');
-      
+      final uri = studentId != null
+          ? Uri.parse('$parentBase/student-profile/').replace(queryParameters: {'student_id': studentId})
+          : Uri.parse('$parentBase/student-profile/');
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 30));
       if (resp.statusCode == 200) {
         final data = jsonDecode(resp.body);
-        print('Student profile data keys: ${data is Map<String, dynamic> ? data.keys : 'not a map'}');
-        if (data is Map) {
-          print('Student name in profile: ${data['student_name']}');
-          print('Student email in profile: ${data['email']}');
-          return Map<String, dynamic>.from(data);
-        }
-      } else {
-        print('Student profile API error: status=${resp.statusCode}, body=${resp.body}');
+        if (data is Map) return Map<String, dynamic>.from(data);
       }
       return null;
     } catch (e) {
       print('Exception fetching student profile: $e');
-      return null; // Return null instead of throwing to allow fallback handling
+      return null;
+    }
+  }
+
+  /// Update student profile photo (same as management: updates Student.profile_photo so both see the same).
+  /// [imageBytes] and [filename] required. [studentId] optional for parent updating a specific child.
+  static Future<Map<String, dynamic>?> updateStudentProfilePhoto(
+    List<int> imageBytes,
+    String filename, {
+    String? studentId,
+  }) async {
+    try {
+      final headers = await _getAuthHeaders();
+      headers.remove('Content-Type');
+      final uri = studentId != null
+          ? Uri.parse('$parentBase/student-profile/').replace(queryParameters: {'student_id': studentId})
+          : Uri.parse('$parentBase/student-profile/');
+      var request = http.MultipartRequest('PATCH', uri);
+      request.headers.addAll(headers);
+      request.files.add(http.MultipartFile.fromBytes('profile_photo', imageBytes, filename: filename));
+      final streamed = await request.send().timeout(const Duration(seconds: 30));
+      final resp = await http.Response.fromStream(streamed);
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is Map) return Map<String, dynamic>.from(data);
+      }
+      return null;
+    } catch (e) {
+      print('Exception updating student profile photo: $e');
+      return null;
     }
   }
 
@@ -981,6 +1001,25 @@ class ApiService {
       return null;
     } catch (e) {
       print('Exception fetching homework: $e');
+      return null;
+    }
+  }
+
+  /// Fetch school gallery for the parent's/student's school (visible to all students in that school)
+  static Future<List<dynamic>?> fetchSchoolGallery() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final url = '$parentBase/school-gallery/';
+      final resp = await http.get(Uri.parse(url), headers: headers).timeout(const Duration(seconds: 30));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body);
+        if (data is List) return data;
+        if (data is Map && data.containsKey('results')) return data['results'] as List;
+        return [];
+      }
+      return null;
+    } catch (e) {
+      print('Exception fetching school gallery: $e');
       return null;
     }
   }

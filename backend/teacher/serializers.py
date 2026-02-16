@@ -93,19 +93,20 @@ class ExamSerializer(SchoolIdMixin, serializers.ModelSerializer):
             'id', 'school_id', 'class_obj', 'class_id', 'teacher', 'title', 
             'description', 'instructions', 'subject', 'exam_type', 
             'duration_minutes', 'room_no',
-            'exam_date', 'total_marks', 'created_at', 'updated_at',
+            'exam_date', 'total_marks', 'passing_marks', 'created_at', 'updated_at',
             'class_name', 'section'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
     def create(self, validated_data):
-        # Auto-assign teacher
-        try:
-            teacher = Teacher.objects.get(user=user)
-            validated_data['teacher'] = teacher
-        except Teacher.DoesNotExist:
-            raise serializers.ValidationError("Teacher profile not found for current user")
-            
+        # Auto-assign teacher from request context (set by view perform_create; teacher may already be in validated_data)
+        request = self.context.get('request')
+        if request and 'teacher' not in validated_data:
+            try:
+                teacher = Teacher.objects.get(user=request.user)
+                validated_data['teacher'] = teacher
+            except Teacher.DoesNotExist:
+                raise serializers.ValidationError("Teacher profile not found for current user")
         return super().create(validated_data)
 
 
@@ -133,17 +134,37 @@ class TimetableSerializer(SchoolIdMixin, serializers.ModelSerializer):
     teacher_id = serializers.PrimaryKeyRelatedField(
         queryset=Teacher.objects.all(), source='teacher', write_only=True
     )
-    
+    exception_dates = serializers.SerializerMethodField()
+
     class Meta:
         model = Timetable
         fields = [
             'id', 'school_id', 'entry_type', 'class_obj', 'class_id', 'teacher', 'teacher_id',
             'day_of_week', 'start_time', 'end_time', 'subject', 'room', 'color',
+            'exception_dates',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
+    def validate(self, attrs):
+        """class_id required only for entry_type 'class'; for break/lunch it must be null."""
+        entry_type = (attrs.get('entry_type') or getattr(self.instance, 'entry_type', None) or 'class')
+        class_obj = attrs.get('class_obj')
+        if entry_type == 'class':
+            if class_obj is None and (self.instance is None or not getattr(self.instance, 'class_obj_id', None)):
+                raise serializers.ValidationError({
+                    'class_id': ['Class and Section are required for a class entry.']
+                })
+        else:
+            # break / lunch: do not allow class
+            attrs['class_obj'] = None
+        return attrs
 
+    def get_exception_dates(self, obj):
+        """Dates on which this recurring entry is cancelled (that day only)."""
+        if not hasattr(obj, 'exceptions'):
+            return []
+        return [e.date.isoformat() for e in obj.exceptions.all()]
 
 
 class StudyMaterialSerializer(SchoolIdMixin, serializers.ModelSerializer):
@@ -166,7 +187,7 @@ class StudyMaterialSerializer(SchoolIdMixin, serializers.ModelSerializer):
 
 
 class ProjectSerializer(SchoolIdMixin, serializers.ModelSerializer):
-    """Serializer for Project model"""
+    """Serializer for Project - form fields: title, description, subject, due_date, class_id."""
     id = serializers.IntegerField(read_only=True)
     school_id = serializers.CharField(read_only=True)
     teacher = TeacherSerializer(read_only=True)
@@ -174,15 +195,19 @@ class ProjectSerializer(SchoolIdMixin, serializers.ModelSerializer):
     class_id = serializers.PrimaryKeyRelatedField(
         queryset=Class.objects.all(), source='class_obj', write_only=True, required=False, allow_null=True
     )
-    
+    title = serializers.CharField(max_length=255, required=True)
+    description = serializers.CharField(required=False, allow_blank=True, default='')
+    subject = serializers.CharField(max_length=100, required=False, allow_blank=True, default='General')
+    due_date = serializers.DateTimeField(required=True)
+
     class Meta:
         model = Project
         fields = [
             'id', 'school_id', 'class_obj', 'class_id', 'teacher', 'title', 'subject',
-            'description', 'due_date', 'file', 'target_class', 'target_section', 
+            'description', 'due_date', 'file', 'target_class', 'target_section',
             'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'teacher', 'created_at', 'updated_at']
 
     def to_representation(self, instance):
         response = super().to_representation(instance)

@@ -967,7 +967,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
               children: [
                 Container(
                   color: const Color(0xFFF5F6FA),
-                  child: SingleChildScrollView(
+                  child: SafeArea(
+                    child: SingleChildScrollView(
                     padding: const EdgeInsets.all(20),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1018,6 +1019,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                   ],
                 ),
               ),
+            ),
             ),  // first child of Stack (Container) 
                 if (_isUpdatingStatus)
                   Positioned.fill(

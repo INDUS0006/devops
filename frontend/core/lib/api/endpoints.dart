@@ -54,6 +54,7 @@ class Endpoints {
   static const String sendPush = '/management-admin/send-push/';
   static const String campusLife = '/management-admin/campus-features/';
   static const String curriculum = '/management-admin/curriculum/';
+  static const String managementDashboardAnalytics = '/management-admin/dashboard/analytics/';
 
   // Teacher endpoints
   static const String teacherClasses = '/teacher/classes/';

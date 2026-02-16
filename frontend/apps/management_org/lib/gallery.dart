@@ -76,6 +76,7 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
   String? _categoryFilter;
   String? _dateFilter;
   bool _isLoading = true;
+  bool _isAddingPhoto = false;
   
   // -- Helper Widgets --
 
@@ -366,8 +367,9 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
       _showNotification('Please select at least one photo', isError: true);
       return;
     }
-  
-    // Generate or use provided Photo ID
+    if (_isAddingPhoto) return;
+
+    setState(() => _isAddingPhoto = true);
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     String photoId = _photoIdController.text.trim();
     if (photoId.isEmpty) {
@@ -375,78 +377,71 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
       photoId = 'PID-$timestamp-$randomId';
     }
 
-    // Prepare data directly for API
     final galleryData = {
       'photo_id': photoId,
-      'title': _titleController.text.trim(),
-      'category': _newCategory!,
+      'title': _titleController.text.trim().isEmpty ? 'Untitled' : _titleController.text.trim(),
+      'category': _newCategory ?? 'Other',
       'description': _descriptionController.text.trim(),
-      'date': _newDate!.toIso8601String().split('T')[0], // YYYY-MM-DD
+      'date': _newDate?.toIso8601String().split('T')[0] ?? DateTime.now().toIso8601String().split('T')[0],
       'photographer': _photographerController.text.trim(),
       'location': _locationController.text.trim(),
       'emoji': '📷',
-      'is_favorite': false,
     };
 
     try {
-      // 1. Create Gallery Entry
       final response = await ApiService().post(
         '/management-admin/galleries/',
         body: galleryData,
       );
 
       if (!response.success) {
-        throw Exception(response.error ?? 'Failed to create gallery');
+        final msg = response.error ?? 'Failed to create gallery';
+        if (mounted) {
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Failed'),
+              content: Text(msg),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          );
+        }
+        return;
       }
 
       final createdGallery = response.data;
-      final galleryId = createdGallery['id']; // ID from DB
+      final galleryId = createdGallery['id'];
 
-      // 2. Upload Images if selected
-      if (_selectedImageBytes.isNotEmpty) {
-        int uploadedCount = 0;
-        int failedCount = 0;
-        
+      if (_selectedImageBytes.isNotEmpty && mounted) {
         for (int i = 0; i < _selectedImageBytes.length; i++) {
           try {
-            final imageBytes = _selectedImageBytes[i];
-            final uploadResponse = await ApiService().uploadFile(
+            await ApiService().uploadFile(
               '/management-admin/galleries/$galleryId/upload-image/',
-              fileBytes: imageBytes,
+              fileBytes: _selectedImageBytes[i],
               fileName: 'image_${timestamp}_$i.jpg',
               fieldName: 'image',
               additionalFields: {
                 'caption': i == 0 ? 'main image' : 'image ${i + 1}',
-              }
+              },
             );
-
-            if (uploadResponse.success) {
-              uploadedCount++;
-            } else {
-              failedCount++;
-            }
-          } catch (e) {
-            failedCount++;
-            print('Error uploading image $i: $e');
-          }
-        }
-        
-        if (failedCount > 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Gallery created. $uploadedCount images uploaded, $failedCount failed.')),
-          );
+          } catch (_) {}
         }
       }
 
-      // Update UI
-      final images = _selectedImageBytes.isNotEmpty ? _selectedImageBytes : <Uint8List>[];
+      if (!mounted) return;
+      final images = List<Uint8List>.from(_selectedImageBytes);
       final photo = PhotoEntry(
-        id: galleryId, // Use DB ID
+        id: galleryId,
         photoId: photoId,
-        title: _titleController.text.trim(),
-        category: _newCategory!,
+        title: _titleController.text.trim().isEmpty ? 'Untitled' : _titleController.text.trim(),
+        category: _newCategory ?? 'Other',
         description: _descriptionController.text.trim(),
-        date: _newDate!,
+        date: _newDate ?? DateTime.now(),
         photographer: _photographerController.text.trim(),
         location: _locationController.text.trim(),
         emoji: '📷',
@@ -470,10 +465,37 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
         _selectedImageBytes = [];
       });
 
-      _showNotification('Photo added successfully!');
-
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Success'),
+          content: const Text('Photo added successfully!'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
     } catch (e) {
-      _showNotification('Error adding photo: $e', isError: true);
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Error'),
+            content: Text('Error adding photo: ${e.toString()}'),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isAddingPhoto = false);
     }
   }
 
@@ -486,31 +508,59 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
   void _deletePhoto(PhotoEntry photo) {
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Photo'),
         content: Text('Are you sure you want to delete "${photo.title}"?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () {
-              setState(() {
-                _allPhotos.remove(photo);
-                _filterPhotos();
-              });
-              _showNotification('Photo deleted');
-            },
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
               foregroundColor: Colors.white,
             ),
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              _performDeletePhoto(photo);
+            },
             child: const Text('Delete'),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _performDeletePhoto(PhotoEntry photo) async {
+    try {
+      final response = await ApiService().delete(
+        '/management-admin/galleries/${photo.id}/',
+      );
+      if (!mounted) return;
+      if (response.success) {
+        await _fetchGalleries();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Photo deleted successfully')),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(response.error ?? 'Failed to delete photo'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error deleting photo: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   void _showFullImage(BuildContext context, List<Uint8List> images, int initialIndex) {
@@ -559,7 +609,25 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
     );
   }
 
+  Widget _detailChip(IconData icon, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: const Color(0xFF667EEA)),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 13,
+            color: Color(0xFF555555),
+          ),
+        ),
+      ],
+    );
+  }
+
   void _viewImages(PhotoEntry photo) {
+    final formatter = DateFormat('MMM dd, yyyy');
     showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -567,6 +635,10 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
           backgroundColor: Colors.transparent,
           insetPadding: const EdgeInsets.all(20),
           child: Container(
+            constraints: BoxConstraints(
+              maxWidth: 700,
+              maxHeight: MediaQuery.of(context).size.height * 0.9,
+            ),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(15),
@@ -669,6 +741,44 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
                     ],
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8F9FA),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFE0E0E0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (photo.description.isNotEmpty) ...[
+                          Text(
+                            photo.description,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF333333),
+                              height: 1.4,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        Wrap(
+                          spacing: 16,
+                          runSpacing: 8,
+                          children: [
+                            _detailChip(Icons.calendar_today, formatter.format(photo.date)),
+                            _detailChip(Icons.person_outline, photo.photographer),
+                            _detailChip(Icons.location_on_outlined, photo.location),
+                            _detailChip(Icons.category_outlined, photo.category),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 if (photo.images.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(40),
@@ -691,38 +801,10 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
                     ),
                   )
                 else
-                  Container(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(context).size.height * 0.7,
-                    ),
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          crossAxisSpacing: 15,
-                          mainAxisSpacing: 15,
-                          childAspectRatio: 1.0,
-                        ),
-                        itemCount: photo.images.length,
-                        itemBuilder: (context, index) {
-                          return GestureDetector(
-                            onDoubleTap: () {
-                              _showFullImage(context, photo.images, index);
-                            },
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.memory(
-                                photo.images[index],
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+                  _OneByOneImageBrowser(
+                    photo: photo,
+                    dialogContext: dialogContext,
+                    onFullScreen: _showFullImage,
                   ),
               ],
             ),
@@ -832,8 +914,9 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
                                           onPickDate: _pickDate,
                                           selectedImageBytes: _selectedImageBytes,
                                           onPickPhoto: _pickPhoto,
-                                          onRemoveImage: _removeImage, // Added from origin/sunny
+                                          onRemoveImage: _removeImage,
                                           onSubmit: _addPhoto,
+                                          isSubmitting: _isAddingPhoto,
                                         ),
                                   ),
                                   SizedBox(
@@ -920,39 +1003,46 @@ class _StatsOverview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.count(
-      shrinkWrap: true,
-      crossAxisCount: 4,
-      mainAxisSpacing: 20,
-      crossAxisSpacing: 20,
-      childAspectRatio: 1.35,
-      physics: const NeverScrollableScrollPhysics(),
-      children: [
-        _StatCard(
-          icon: '🖼️',
-          label: 'Total Albums',
-          value: stats['total'].toString(),
-          color: const Color(0xFF667EEA),
-        ),
-        _StatCard(
-          icon: '📅',
-          label: 'This Month',
-          value: stats['month'].toString(),
-          color: Colors.green,
-        ),
-        _StatCard(
-          icon: '🎭',
-          label: 'Events',
-          value: stats['events'].toString(),
-          color: Colors.orange,
-        ),
-        _StatCard(
-          icon: '⚽',
-          label: 'Activities',
-          value: stats['activities'].toString(),
-          color: Colors.blue,
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final crossAxisCount = w < 400 ? 1 : w < 600 ? 2 : w < 900 ? 3 : 4;
+        final childAspectRatio = w < 400 ? 2.2 : w < 600 ? 1.5 : 1.35;
+        return GridView.count(
+          shrinkWrap: true,
+          crossAxisCount: crossAxisCount,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: childAspectRatio,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            _StatCard(
+              icon: '🖼️',
+              label: 'Total Albums',
+              value: stats['total'].toString(),
+              color: const Color(0xFF667EEA),
+            ),
+            _StatCard(
+              icon: '📅',
+              label: 'This Month',
+              value: stats['month'].toString(),
+              color: Colors.green,
+            ),
+            _StatCard(
+              icon: '🎭',
+              label: 'Events',
+              value: stats['events'].toString(),
+              color: Colors.orange,
+            ),
+            _StatCard(
+              icon: '⚽',
+              label: 'Activities',
+              value: stats['activities'].toString(),
+              color: Colors.blue,
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -979,32 +1069,40 @@ class _StatCard extends StatelessWidget {
       elevation: 5,
       shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(icon, style: TextStyle(fontSize: 40, color: color)),
-            const SizedBox(height: 10),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF333333),
+        padding: const EdgeInsets.all(12.0),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(icon, style: TextStyle(fontSize: 40, color: color)),
+              const SizedBox(height: 8),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF333333),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              label.toUpperCase(),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF666666),
-                fontSize: 12,
-                letterSpacing: 1,
-                fontWeight: FontWeight.w600,
+              const SizedBox(height: 4),
+              Text(
+                label.toUpperCase(),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFF666666),
+                  fontSize: 12,
+                  letterSpacing: 1,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1026,6 +1124,7 @@ class _AddPhotoSection extends StatelessWidget {
   final Future<void> Function() onPickPhoto;
   final ValueChanged<int> onRemoveImage;
   final VoidCallback onSubmit;
+  final bool isSubmitting;
 
   const _AddPhotoSection({
     required this.formKey,
@@ -1042,6 +1141,7 @@ class _AddPhotoSection extends StatelessWidget {
     required this.onPickPhoto,
     required this.onRemoveImage,
     required this.onSubmit,
+    this.isSubmitting = false,
   });
 
   @override
@@ -1252,7 +1352,7 @@ class _AddPhotoSection extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
-                      onPressed: onSubmit,
+                      onPressed: isSubmitting ? null : onSubmit,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF667EEA),
                         foregroundColor: Colors.white,
@@ -1261,7 +1361,16 @@ class _AddPhotoSection extends StatelessWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
-                      child: const Text('Add Photo'),
+                      child: isSubmitting
+                          ? const SizedBox(
+                              height: 22,
+                              width: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Add Photo'),
                     ),
                   ),
                 ],
@@ -1492,23 +1601,24 @@ class _GalleryGrid extends StatelessWidget {
                 : constraints.maxWidth > 500
                     ? 2
                     : 1;
+        final spacing = 20.0;
+        final cardWidth = (constraints.maxWidth - spacing * (crossAxisCount - 1)) / crossAxisCount;
 
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            crossAxisSpacing: 20,
-            mainAxisSpacing: 20,
-            childAspectRatio: 0.70,
-          ),
-          itemCount: photos.length,
-          itemBuilder: (context, index) => _PhotoCard(
-            photo: photos[index],
-            onToggleFavorite: () => onToggleFavorite(photos[index]),
-            onDelete: () => onDelete(photos[index]),
-            onViewImages: () => onViewImages(photos[index]),
-          ),
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            for (int i = 0; i < photos.length; i++)
+              SizedBox(
+                width: cardWidth,
+                child: _PhotoCard(
+                  photo: photos[i],
+                  onToggleFavorite: () => onToggleFavorite(photos[i]),
+                  onDelete: () => onDelete(photos[i]),
+                  onViewImages: () => onViewImages(photos[i]),
+                ),
+              ),
+          ],
         );
       },
     );
@@ -1547,6 +1657,7 @@ class _PhotoCard extends StatelessWidget {
           ],
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
@@ -1568,7 +1679,7 @@ class _PhotoCard extends StatelessWidget {
                       child: Image.memory(
                         photo.images.first,
                         width: double.infinity,
-                        height: 200,
+                        height: 180,
                         fit: BoxFit.cover,
                       ),
                     )
@@ -1698,6 +1809,23 @@ class _PhotoCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: onViewImages,
+                    icon: const Icon(Icons.visibility_outlined, size: 18),
+                    label: const Text('View'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF667EEA),
+                      side: const BorderSide(color: Color(0xFF667EEA)),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1708,7 +1836,91 @@ class _PhotoCard extends StatelessWidget {
   }
 }
 
+class _OneByOneImageBrowser extends StatefulWidget {
+  final PhotoEntry photo;
+  final BuildContext dialogContext;
+  final void Function(BuildContext context, List<Uint8List> images, int index) onFullScreen;
 
+  const _OneByOneImageBrowser({
+    required this.photo,
+    required this.dialogContext,
+    required this.onFullScreen,
+  });
+
+  @override
+  State<_OneByOneImageBrowser> createState() => _OneByOneImageBrowserState();
+}
+
+class _OneByOneImageBrowserState extends State<_OneByOneImageBrowser> {
+  int _currentIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final images = widget.photo.images;
+    final hasPrev = _currentIndex > 0;
+    final hasNext = _currentIndex < images.length - 1;
+    final maxHeight = MediaQuery.of(context).size.height * 0.5;
+    return SizedBox(
+      height: maxHeight,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back_ios_new, color: Color(0xFF667EEA)),
+                  onPressed: hasPrev
+                      ? () => setState(() => _currentIndex--)
+                      : null,
+                ),
+                const SizedBox(width: 16),
+                Text(
+                  'Image ${_currentIndex + 1} of ${images.length}',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF333333),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                IconButton(
+                  icon: const Icon(Icons.arrow_forward_ios, color: Color(0xFF667EEA)),
+                  onPressed: hasNext
+                      ? () => setState(() => _currentIndex++)
+                      : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: GestureDetector(
+                onDoubleTap: () => widget.onFullScreen(
+                  widget.dialogContext,
+                  images,
+                  _currentIndex,
+                ),
+                child: InteractiveViewer(
+                  minScale: 0.5,
+                  maxScale: 4.0,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.memory(
+                      images[_currentIndex],
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 // Glass Container Widget
 class GlassContainer extends StatelessWidget {

@@ -60,6 +60,19 @@ class Teacher {
     this.bloodGroup,
   });
 
+  /// Department display: use department name only, never the raw ID (e.g. 12).
+  static String _departmentDisplay(Map<String, dynamic> json) {
+    final name = json['department_name'];
+    if (name != null && name is String && name.trim().isNotEmpty) return name.trim();
+    final dept = json['department'];
+    if (dept is Map && dept['name'] != null) {
+      final n = dept['name'].toString().trim();
+      if (n.isNotEmpty) return n;
+    }
+    // If department is an ID (number), do not show it - backend should send department_name
+    return 'No Department';
+  }
+
   // Factory constructor to parse from JSON (database response)
   factory Teacher.fromJson(Map<String, dynamic> json) {
     final firstName = json['first_name'] as String? ?? json['user']?['first_name'] as String? ?? '';
@@ -83,7 +96,7 @@ class Teacher {
     return Teacher(
       employeeNo: json['employee_no'] as String? ?? '',
       name: fullName.isNotEmpty ? fullName : 'Unknown Teacher',
-      department: json['department_name'] as String? ?? json['department']?['name'] as String? ?? 'No Department',
+      department: Teacher._departmentDisplay(json),
       phone: json['mobile_no'] as String? ?? json['phone'] as String? ?? '',
       email: json['email'] as String? ?? json['user']?['email'] as String? ?? '',
       address: json['address'] as String? ?? '',
@@ -433,7 +446,8 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                                             ),
                                           ),
                                           const SizedBox(height: 16, width: 30),
-                                          Expanded(
+                                          Flexible(
+                                            fit: FlexFit.loose,
                                             child: isNarrow 
                                               ? Column(
                                                   children: [
@@ -648,7 +662,9 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                   Expanded(
                     child: Container(
                       color: const Color(0xFFF5F6FA),
-                      child: _buildMainContent(isMobile: true),
+                      child: SafeArea(
+                        child: _buildMainContent(isMobile: true),
+                      ),
                     ),
                   ),
                 ],
@@ -671,7 +687,9 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                 Expanded(
                   child: Container(
                     color: const Color(0xFFF5F6FA),
-                    child: _buildMainContent(isMobile: false),
+                    child: SafeArea(
+                      child: _buildMainContent(isMobile: false),
+                    ),
                   ),
                 ),
               ],
@@ -742,14 +760,15 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
             ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final crossAxisCount = isMobile ? 1 : 4;
-              final childAspectRatio = isMobile ? 3.4 : 1.15;
+              final w = constraints.maxWidth;
+              final crossAxisCount = w < 400 ? 1 : w < 600 ? 2 : w < 900 ? 3 : 4;
+              final childAspectRatio = w < 400 ? 2.2 : w < 600 ? 1.5 : 1.2;
               return GridView.count(
                 crossAxisCount: crossAxisCount,
                 childAspectRatio: childAspectRatio,
                 shrinkWrap: true,
-                crossAxisSpacing: 20,
-                mainAxisSpacing: 20,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
                   _StatCard(
@@ -785,9 +804,11 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
             padding: const EdgeInsets.all(20),
             margin: const EdgeInsets.only(bottom: 30),
             child: Flex(
+              mainAxisSize: MainAxisSize.min,
               direction: isMobile ? Axis.vertical : Axis.horizontal,
               children: [
-                Expanded(
+                Flexible(
+                  fit: FlexFit.loose,
                   child: Container(
                     decoration: BoxDecoration(
                       border: Border.all(color: const Color(0xFFE1E5E9), width: 2),

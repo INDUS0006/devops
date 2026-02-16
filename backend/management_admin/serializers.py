@@ -75,7 +75,7 @@ class DepartmentSerializer(serializers.ModelSerializer):
 class TeacherSerializer(SchoolIdMixin, serializers.ModelSerializer):
     """Serializer for Teacher model"""
     user = UserSerializer(read_only=True)
-    department_name = serializers.CharField(source='department.name', read_only=True)
+    department_name = serializers.SerializerMethodField()
     department = serializers.CharField(
         required=False,
         allow_null=True,
@@ -136,6 +136,19 @@ class TeacherSerializer(SchoolIdMixin, serializers.ModelSerializer):
             # If no request context, return as-is (may be used in management commands)
             return obj.profile_photo
         return None
+
+    def get_department_name(self, obj):
+        """Always return the department name for display (never the ID)."""
+        if obj.department_id and obj.department:
+            return obj.department.name
+        return None
+
+    def to_representation(self, instance):
+        """Ensure 'department' in response is the name (string), not the FK id."""
+        data = super().to_representation(instance)
+        if 'department' in data and instance.department_id and instance.department:
+            data['department'] = instance.department.name
+        return data
     
     def validate_first_name(self, value):
         """Validate first name contains only alphabets and spaces"""
@@ -213,33 +226,40 @@ class TeacherSerializer(SchoolIdMixin, serializers.ModelSerializer):
         """
         Helper to find or create department from string name in validated_data.
         Returns the Department instance or None.
+        If the value looks like a numeric ID (e.g. "12"), resolve by ID for the school
+        instead of creating a department named "12".
         """
-        department_input = validated_data.get('department')
-        
-        # If department is not in validated_data or is None, do nothing
         if 'department' not in validated_data:
             return None
-            
-        # Remove raw string from validated_data so it doesn't cause issues
-        department_name = validated_data.pop('department')
-        
-        if not department_name or not isinstance(department_name, str):
+
+        raw = validated_data.pop('department')
+        if raw is None:
             return None
-            
+        # DRF CharField may coerce int to str, so we might get "12"
+        department_name = str(raw).strip() if raw else ''
+        if not department_name:
+            return None
+
         request = self.context.get('request')
         if not request or not request.user:
             return None
-            
+
         school_id = get_user_school_id(request.user)
         if not school_id:
             return None
-            
+
         try:
             school = School.objects.get(school_id=school_id)
-            # Find or create department
+            # If value is purely numeric, treat as department ID (avoid creating a department named "12")
+            if department_name.isdigit():
+                department = Department.objects.filter(school=school, pk=int(department_name)).first()
+                if department:
+                    return department
+                return None
+            # Otherwise find or create by name (e.g. "telugu")
             department, _ = Department.objects.get_or_create(
                 school=school,
-                name=department_name.strip(),
+                name=department_name,
                 defaults={'description': f'Department of {department_name}'}
             )
             return department
@@ -1244,10 +1264,7 @@ class BusStopStudentSerializer(serializers.ModelSerializer):
         
         return super().create(validated_data)
 class CurriculumSerializer(SchoolIdMixin, serializers.ModelSerializer):
-    """Serializer for Curriculum/Lesson Log model"""
-    school_id = serializers.ReadOnlyField(source='school.school_id')
-    school_name = serializers.ReadOnlyField(source='school.school_name')
-    
+    """Serializer for Curriculum/Lesson Log model. Uses model's school_id/school_name (no FK)."""
     class Meta:
         model = Curriculum
         fields = [

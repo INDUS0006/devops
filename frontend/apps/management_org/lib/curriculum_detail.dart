@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'models/curriculum_model.dart';
@@ -274,10 +275,11 @@ class _CurriculumDetailPageState extends State<CurriculumDetailPage> {
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.black87),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Center(
-          child: Container(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: Container(
             constraints: const BoxConstraints(maxWidth: 800),
             padding: const EdgeInsets.all(32),
             decoration: BoxDecoration(
@@ -371,7 +373,7 @@ class _CurriculumDetailPageState extends State<CurriculumDetailPage> {
                         ),
                       ),
                       const SizedBox(width: 24),
-                      Expanded(child: _buildTextField('Subject', 'e.g. Mathematics', _subjectController, validator: (v) => v!.isEmpty ? 'Subject is required' : null)),
+                      Expanded(child: _buildTextField('Subject', 'e.g. Mathematics', _subjectController, validator: (v) => v!.isEmpty ? 'Subject is required' : null, inputFormatters: [FirstLetterUpperCaseFormatter()])),
                     ],
                   ),
                   const SizedBox(height: 24),
@@ -450,11 +452,12 @@ class _CurriculumDetailPageState extends State<CurriculumDetailPage> {
             ),
           ),
         ),
+        ),
       ),
     );
   }
 
-  Widget _buildTextField(String label, String hint, TextEditingController controller, {int maxLines = 1, bool isNumber = false, String? Function(String?)? validator}) {
+  Widget _buildTextField(String label, String hint, TextEditingController controller, {int maxLines = 1, bool isNumber = false, String? Function(String?)? validator, List<TextInputFormatter>? inputFormatters}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -474,6 +477,7 @@ class _CurriculumDetailPageState extends State<CurriculumDetailPage> {
         TextFormField(
           controller: controller,
           maxLines: maxLines,
+          inputFormatters: inputFormatters,
           keyboardType: isNumber ? TextInputType.number : TextInputType.text,
           validator: validator ?? (value) => value == null || value.isEmpty ? '$label is required' : null,
           decoration: InputDecoration(
@@ -573,11 +577,8 @@ class _CurriculumDetailPageState extends State<CurriculumDetailPage> {
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                 ),
-                textCapitalization: TextCapitalization.characters,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
-                ],
-                onChanged: (v) => setState(() => _selectedSection = v.trim().toUpperCase()),
+                inputFormatters: [FirstLetterUpperCaseFormatter()],
+                onChanged: (v) => setState(() => _selectedSection = v.trim().isEmpty ? null : v.trim()),
               ),
             ],
           ),

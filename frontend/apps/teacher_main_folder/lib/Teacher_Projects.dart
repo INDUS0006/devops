@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:intl/intl.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import '../services/api_service.dart' as api;
 
 class TeacherProjectsScreen extends StatefulWidget {
@@ -8,10 +10,34 @@ class TeacherProjectsScreen extends StatefulWidget {
   _TeacherProjectsScreenState createState() => _TeacherProjectsScreenState();
 }
 
+// Class options for Create Project: Nursery to Class 12 (same as other teacher screens)
+const List<String> _kCreateProjectClassOptions = [
+  'Nursery', 'LKG', 'UKG',
+  'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6',
+  'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12',
+];
+
+/// Returns date-only string from ISO datetime (e.g. "2026-02-20T23:59:59Z" -> "2026-02-20").
+String _dateOnly(String? iso) {
+  if (iso == null || iso.isEmpty) return 'N/A';
+  final parts = iso.split('T');
+  return parts.isNotEmpty ? parts[0] : iso;
+}
+
+/// Returns class display value without "Class" prefix (label is separate). e.g. "Class 5 F" -> "Class 5 F" from name+section.
+String _classDisplayValue(Map<String, dynamic>? classObj) {
+  if (classObj == null) return '';
+  final name = classObj['name']?.toString() ?? '';
+  final section = classObj['section']?.toString() ?? '';
+  return '$name $section'.trim();
+}
+
 class _TeacherProjectsScreenState extends State<TeacherProjectsScreen> {
   List<dynamic> projects = [];
   bool isLoading = true;
   String errorMessage = '';
+  String? _createProjectSelectedClass;
+  bool _createProjectLoading = false;
 
   @override
   void initState() {
@@ -152,20 +178,34 @@ class _TeacherProjectsScreenState extends State<TeacherProjectsScreen> {
                                         style: const TextStyle(fontSize: 14),
                                       ),
                                     ),
+                                  if (project['subject'] != null && project['subject'].toString().isNotEmpty && project['subject'] != 'General')
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.bookmark_outline, size: 14, color: Colors.grey),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Subject: ${project['subject']}',
+                                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   const SizedBox(height: 12),
                                   Row(
                                     children: [
                                       const Icon(Icons.calendar_today, size: 16, color: Colors.grey),
                                       const SizedBox(width: 4),
                                       Text(
-                                        'Due: ${project['due_date'] ?? 'Not set'}',
+                                        'Due: ${_dateOnly(project['due_date'])}',
                                         style: const TextStyle(fontSize: 12, color: Colors.grey),
                                       ),
                                       const Spacer(),
                                       if (project['class_obj'] != null && project['class_obj']['name'] != null)
                                         Chip(
                                           label: Text(
-                                            'Class ${project['class_obj']['name']} ${project['class_obj']['section'] ?? ''}',
+                                            _classDisplayValue(project['class_obj'] as Map<String, dynamic>?),
                                             style: const TextStyle(fontSize: 12),
                                           ),
                                           backgroundColor: Colors.blue.shade50,
@@ -173,7 +213,7 @@ class _TeacherProjectsScreenState extends State<TeacherProjectsScreen> {
                                       else if (project['subject'] != null && project['subject'] != 'General')
                                         Chip(
                                           label: Text(
-                                            'Class ${project['subject']}',
+                                            project['subject'].toString(),
                                             style: const TextStyle(fontSize: 12),
                                           ),
                                           backgroundColor: Colors.blue.shade50,
@@ -250,10 +290,12 @@ class _TeacherProjectsScreenState extends State<TeacherProjectsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _buildDetailRow('Description', project['description'] ?? 'No description'),
-              _buildDetailRow('Due Date', project['due_date'] ?? 'Not set'),
+              if (project['subject'] != null && project['subject'].toString() != 'General')
+                _buildDetailRow('Subject', project['subject'].toString()),
+              _buildDetailRow('Due Date', _dateOnly(project['due_date'])),
               if (project['class_obj'] != null && project['class_obj']['name'] != null)
-                _buildDetailRow('Class', 'Class ${project['class_obj']['name']} ${project['class_obj']['section'] ?? ''}'),
-              _buildDetailRow('Created', project['created_at'] ?? 'N/A'),
+                _buildDetailRow('Class', _classDisplayValue(project['class_obj'] as Map<String, dynamic>?)),
+              _buildDetailRow('Created', _dateOnly(project['created_at'])),
             ],
           ),
         ),
@@ -322,114 +364,312 @@ class _TeacherProjectsScreenState extends State<TeacherProjectsScreen> {
   }
 
   void _editProject(Map<String, dynamic> project) {
-    final titleController = TextEditingController(text: project['title']);
-    final descriptionController = TextEditingController(text: project['description']);
-    final subjectController = TextEditingController(text: project['subject']);
-    final dueDateController = TextEditingController(
-      text: project['due_date']?.split('T')[0] ?? '',
+    final co = project['class_obj'] as Map<String, dynamic>?;
+    final className = co?['name']?.toString() ?? '';
+    final sectionStr = co?['section']?.toString() ?? '';
+    final String? initialClass = _kCreateProjectClassOptions.contains(className)
+        ? className
+        : (className.isNotEmpty ? className : null);
+
+    final titleController = TextEditingController(text: project['title']?.toString() ?? '');
+    final descriptionController = TextEditingController(text: project['description']?.toString() ?? '');
+    final subjectController = TextEditingController(
+      text: (project['subject'] != null && project['subject'] != 'General')
+          ? project['subject'].toString()
+          : '',
+    );
+    final classController = TextEditingController(text: className);
+    final sectionController = TextEditingController(text: sectionStr);
+    final submissionDateController = TextEditingController(
+      text: project['due_date'] != null ? _dateOnly(project['due_date'].toString()) : '',
     );
 
+    bool updateLoading = false;
+    String? editSelectedClass = initialClass;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit Project'),
-        content: SingleChildScrollView(
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.edit, color: Colors.white, size: 24),
+              ),
+              const SizedBox(width: 12),
+              const Text(
+                'Edit Project',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               TextField(
                 controller: titleController,
-                decoration: const InputDecoration(
-                  labelText: 'Title',
-                  border: OutlineInputBorder(),
-                ),
                 textCapitalization: TextCapitalization.words,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: subjectController,
-                decoration: const InputDecoration(
-                  labelText: 'Subject',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  label: RichText(
+                    text: const TextSpan(
+                      text: 'Project Title',
+                      style: TextStyle(color: Colors.black54, fontSize: 16),
+                      children: [
+                        TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                  hintText: 'Enter project title',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  prefixIcon: const Icon(Icons.title),
                 ),
-                textCapitalization: TextCapitalization.words,
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               TextField(
                 controller: descriptionController,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
-                  border: OutlineInputBorder(),
-                ),
                 maxLines: 3,
                 textCapitalization: TextCapitalization.sentences,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: dueDateController,
-                decoration: const InputDecoration(
-                  labelText: 'Due Date (YYYY-MM-DD)',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  label: RichText(
+                    text: const TextSpan(
+                      text: 'Description',
+                      style: TextStyle(color: Colors.black54, fontSize: 16),
+                      children: [
+                        TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                  hintText: 'Enter project description',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  prefixIcon: const Icon(Icons.description),
                 ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: subjectController,
+                textCapitalization: TextCapitalization.none,
+                inputFormatters: [CapitalizeWordsInputFormatter()],
+                decoration: InputDecoration(
+                  label: RichText(
+                    text: const TextSpan(
+                      text: 'Subject',
+                      style: TextStyle(color: Colors.black54, fontSize: 16),
+                      children: [
+                        TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                  hintText: 'e.g., Telugu, Mathematics',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  prefixIcon: const Icon(Icons.book),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: editSelectedClass,
+                        decoration: InputDecoration(
+                          label: RichText(
+                            text: const TextSpan(
+                              text: 'Class',
+                            style: TextStyle(color: Colors.black54, fontSize: 16),
+                            children: [
+                              TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                        ),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        prefixIcon: const Icon(Icons.class_),
+                      ),
+                      hint: const Text('Select class'),
+                      items: _kCreateProjectClassOptions
+                          .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                          .toList(),
+                      onChanged: (v) {
+                        setDialogState(() => editSelectedClass = v);
+                        classController.text = v ?? '';
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: TextField(
+                      controller: sectionController,
+                      textCapitalization: TextCapitalization.none,
+                      inputFormatters: [FirstLetterUpperCaseFormatter()],
+                      decoration: InputDecoration(
+                        label: RichText(
+                          text: const TextSpan(
+                            text: 'Section',
+                            style: TextStyle(color: Colors.black54, fontSize: 16),
+                            children: [
+                              TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                        ),
+                        hintText: 'e.g., A, B, C',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        prefixIcon: const Icon(Icons.group),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: submissionDateController,
+                decoration: InputDecoration(
+                  label: RichText(
+                    text: const TextSpan(
+                      text: 'Submission Date',
+                      style: TextStyle(color: Colors.black54, fontSize: 16),
+                      children: [
+                        TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                  hintText: 'Select submission date',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  prefixIcon: const Icon(Icons.calendar_today),
+                ),
+                readOnly: true,
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: DateTime.now(),
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                  );
+                  if (picked != null) {
+                    submissionDateController.text = DateFormat('yyyy-MM-dd').format(picked);
+                  }
+                },
               ),
             ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: updateLoading ? null : () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () async {
-              Navigator.of(context).pop();
-              
-              // Prepare update data
-              final updateData = {
-                'title': titleController.text,
-                'subject': subjectController.text,
-                'description': descriptionController.text,
-                'due_date': '${dueDateController.text}T23:59:59Z',
-              };
+            onPressed: updateLoading
+                ? null
+                : () async {
+                    if (titleController.text.isEmpty ||
+                        descriptionController.text.isEmpty ||
+                        subjectController.text.isEmpty ||
+                        classController.text.isEmpty ||
+                        sectionController.text.isEmpty ||
+                        submissionDateController.text.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Please fill all required fields')),
+                      );
+                      return;
+                    }
+                    setDialogState(() => updateLoading = true);
+                    try {
+                      int? classId;
+                      if (classController.text.isNotEmpty && sectionController.text.isNotEmpty) {
+                        try {
+                          final classResponse = await api.ApiService.authenticatedRequest(
+                            'teacher/classes/?name=${Uri.encodeComponent(classController.text.trim())}&section=${Uri.encodeComponent(sectionController.text.trim())}',
+                            method: 'GET',
+                          );
+                          if (classResponse.statusCode == 200) {
+                            final classList = json.decode(classResponse.body);
+                            if (classList is List && classList.isNotEmpty) {
+                              classId = classList[0]['id'];
+                            }
+                          }
+                        } catch (e) {
+                          debugPrint('Error finding class: $e');
+                        }
+                      }
 
-              try {
-                final response = await api.ApiService.authenticatedRequest(
-                  'teacher/projects/${project['id']}/',
-                  method: 'PATCH',
-                  body: updateData,
-                );
+                      final String className = classController.text.trim();
+                      final String sectionName = sectionController.text.trim();
+                      final updateData = <String, dynamic>{
+                        'title': titleController.text,
+                        'description': descriptionController.text,
+                        'subject': subjectController.text.trim().isEmpty ? 'General' : subjectController.text.trim(),
+                        'due_date': '${submissionDateController.text}T23:59:59Z',
+                        'target_class': className,
+                        'target_section': sectionName,
+                      };
+                      if (classId != null) updateData['class_id'] = classId;
 
-                if (response.statusCode == 200) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Project updated successfully!'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                  fetchProjects(); // Refresh the list
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to update: ${response.statusCode}'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              } catch (e) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Error updating project: $e'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
-              }
-            },
+                      final response = await api.ApiService.authenticatedRequest(
+                        'teacher/projects/${project['id']}/',
+                        method: 'PATCH',
+                        body: updateData,
+                      );
+
+                      if (response.statusCode == 200) {
+                        if (mounted) {
+                          Navigator.of(context).pop();
+                          fetchProjects();
+                          if (mounted) {
+                            showDialog(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('Success'),
+                                content: const Text('Project updated successfully!'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('OK'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                        }
+                      } else {
+                        if (mounted) {
+                          setDialogState(() => updateLoading = false);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to update: ${response.statusCode}')),
+                          );
+                        }
+                      }
+                    } catch (e) {
+                      debugPrint('Error updating project: $e');
+                      if (mounted) {
+                        setDialogState(() => updateLoading = false);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Error: $e')),
+                        );
+                      }
+                    }
+                  },
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF667eea),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
-            child: const Text('Save'),
+            child: updateLoading
+                ? const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Text('Update'),
           ),
         ],
+      ),
       ),
     );
   }
@@ -459,101 +699,132 @@ class _TeacherProjectsScreenState extends State<TeacherProjectsScreen> {
   }
 
   void _showCreateProjectDialog() {
+    setState(() {
+      _createProjectSelectedClass = null;
+      _createProjectLoading = false;
+    });
     final TextEditingController titleController = TextEditingController();
     final TextEditingController descriptionController = TextEditingController();
+    final TextEditingController subjectController = TextEditingController();
     final TextEditingController classController = TextEditingController();
     final TextEditingController sectionController = TextEditingController();
     final TextEditingController submissionDateController = TextEditingController();
 
+    bool createLoading = false;
     showDialog(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF667eea), Color(0xFF764ba2)],
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.folder, color: Colors.white, size: 24),
-              ),
-              const SizedBox(width: 12),
-              const Text(
-                'Create New Project',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+            title: Row(
               children: [
-                TextField(
-                  controller: titleController,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: InputDecoration(
-                    label: RichText(
-                      text: const TextSpan(
-                        text: 'Project Title',
-                        style: TextStyle(color: Colors.black54, fontSize: 16),
-                        children: [
-                          TextSpan(
-                            text: ' *',
-                            style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF667eea), Color(0xFF764ba2)],
                     ),
-                    hintText: 'Enter project title',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    prefixIcon: const Icon(Icons.title),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.folder, color: Colors.white, size: 24),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Create New Project',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: descriptionController,
-                  maxLines: 3,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    label: RichText(
-                      text: const TextSpan(
-                        text: 'Description',
-                        style: TextStyle(color: Colors.black54, fontSize: 16),
-                        children: [
-                          TextSpan(
-                            text: ' *',
-                            style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
-                          ),
-                        ],
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: titleController,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      label: RichText(
+                        text: const TextSpan(
+                          text: 'Project Title',
+                          style: TextStyle(color: Colors.black54, fontSize: 16),
+                          children: [
+                            TextSpan(
+                              text: ' *',
+                              style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
                       ),
+                      hintText: 'Enter project title',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      prefixIcon: const Icon(Icons.title),
                     ),
-                    hintText: 'Enter project description',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    prefixIcon: const Icon(Icons.description),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Row(
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: descriptionController,
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      label: RichText(
+                        text: const TextSpan(
+                          text: 'Description',
+                          style: TextStyle(color: Colors.black54, fontSize: 16),
+                          children: [
+                            TextSpan(
+                              text: ' *',
+                              style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                      hintText: 'Enter project description',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      prefixIcon: const Icon(Icons.description),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: subjectController,
+                    textCapitalization: TextCapitalization.none,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
+                    decoration: InputDecoration(
+                      label: RichText(
+                        text: const TextSpan(
+                          text: 'Subject',
+                          style: TextStyle(color: Colors.black54, fontSize: 16),
+                          children: [
+                            TextSpan(
+                              text: ' *',
+                              style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                      hintText: 'e.g., Telugu, Mathematics',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      prefixIcon: const Icon(Icons.book),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
                   children: [
                     Expanded(
-                      child: TextField(
-                        controller: classController,
-                        textCapitalization: TextCapitalization.words,
+                      child: DropdownButtonFormField<String>(
+                        value: _createProjectSelectedClass,
                         decoration: InputDecoration(
                           label: RichText(
                             text: const TextSpan(
@@ -567,19 +838,27 @@ class _TeacherProjectsScreenState extends State<TeacherProjectsScreen> {
                               ],
                             ),
                           ),
-                          hintText: 'e.g., Class 10',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
                           prefixIcon: const Icon(Icons.class_),
                         ),
+                        hint: const Text('Select class'),
+                        items: _kCreateProjectClassOptions
+                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                            .toList(),
+                        onChanged: (v) {
+                          setState(() => _createProjectSelectedClass = v);
+                          classController.text = v ?? '';
+                        },
                       ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
                       child: TextField(
                         controller: sectionController,
-                        textCapitalization: TextCapitalization.characters,
+                        textCapitalization: TextCapitalization.none,
+                        inputFormatters: [FirstLetterUpperCaseFormatter()],
                         decoration: InputDecoration(
                           label: RichText(
                             text: const TextSpan(
@@ -643,95 +922,114 @@ class _TeacherProjectsScreenState extends State<TeacherProjectsScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: createLoading ? null : () => Navigator.of(context).pop(),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () async {
-                if (titleController.text.isEmpty ||
-                    descriptionController.text.isEmpty ||
-                    classController.text.isEmpty ||
-                    sectionController.text.isEmpty ||
-                    submissionDateController.text.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Please fill all required fields')),
-                  );
-                  return;
-                }
+              onPressed: _createProjectLoading
+                  ? null
+                  : () async {
+                      if (titleController.text.isEmpty ||
+                          descriptionController.text.isEmpty ||
+                          subjectController.text.isEmpty ||
+                          classController.text.isEmpty ||
+                          sectionController.text.isEmpty ||
+                          submissionDateController.text.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please fill all required fields')),
+                        );
+                        return;
+                      }
+                      setDialogState(() => createLoading = true);
+                      try {
+                        int? classId;
+                        if (classController.text.isNotEmpty && sectionController.text.isNotEmpty) {
+                          try {
+                          final classResponse = await api.ApiService.authenticatedRequest(
+                            'teacher/classes/?name=${Uri.encodeComponent(classController.text.trim())}&section=${Uri.encodeComponent(sectionController.text.trim())}',
+                            method: 'GET',
+                          );
+                            if (classResponse.statusCode == 200) {
+                              final classList = json.decode(classResponse.body);
+                              if (classList is List && classList.isNotEmpty) {
+                                classId = classList[0]['id'];
+                              }
+                            }
+                          } catch (e) {
+                            debugPrint('Error finding class: $e');
+                          }
+                        }
 
-                try {
-                  // Get or create class first
-                  int? classId;
-                  if (classController.text.isNotEmpty && sectionController.text.isNotEmpty) {
-                    try {
-                      // Try to find existing class
-                      final classResponse = await api.ApiService.authenticatedRequest(
-                        'teacher/classes/?name=${classController.text}&section=${sectionController.text}',
-                        method: 'GET',
-                      );
+                        final String className = classController.text.trim();
+                        final String sectionName = sectionController.text.trim();
+                        final Map<String, dynamic> projectData = {
+                          'title': titleController.text,
+                          'description': descriptionController.text,
+                          'subject': subjectController.text.trim().isEmpty ? 'General' : subjectController.text.trim(),
+                          'due_date': '${submissionDateController.text}T23:59:59Z',
+                          'target_class': className,
+                          'target_section': sectionName,
+                        };
+                        if (classId != null) projectData['class_id'] = classId;
 
-                      if (classResponse.statusCode == 200) {
-                        final classList = json.decode(classResponse.body);
-                        if (classList is List && classList.isNotEmpty) {
-                          classId = classList[0]['id'];
+                        final response = await api.ApiService.authenticatedRequest(
+                          'teacher/projects/',
+                          method: 'POST',
+                          body: projectData,
+                        );
+
+                        if (response.statusCode == 201) {
+                          if (mounted) {
+                            Navigator.of(context).pop();
+                            fetchProjects();
+                            if (mounted) {
+                              showDialog(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('Success'),
+                                  content: const Text('Project created successfully!'),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx),
+                                      child: const Text('OK'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+                          }
+                        } else {
+                          if (mounted) {
+                            setDialogState(() => createLoading = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Failed to create project: ${response.statusCode}')),
+                            );
+                          }
+                        }
+                      } catch (e) {
+                        debugPrint('Error creating project: $e');
+                        if (mounted) {
+                          setDialogState(() => createLoading = false);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Error: $e')),
+                          );
                         }
                       }
-                    } catch (e) {
-                      debugPrint('Error finding class: $e');
-                    }
-                  }
-
-                  // Prepare project data matching backend expectations
-                  final Map<String, dynamic> projectData = {
-                    'title': titleController.text,
-                    'description': descriptionController.text,
-                    'subject': classController.text.isNotEmpty
-                        ? '${classController.text} ${sectionController.text}'.trim()
-                        : 'General',
-                    'due_date': '${submissionDateController.text}T23:59:59Z',
-                  };
-
-                  if (classId != null) {
-                    projectData['class_id'] = classId;
-                  }
-
-                  final response = await api.ApiService.authenticatedRequest(
-                    'teacher/projects/',
-                    method: 'POST',
-                    body: projectData,
-                  );
-
-                  if (response.statusCode == 201) {
-                    if (mounted) {
-                      Navigator.of(context).pop();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Project created successfully!')),
-                      );
-                      fetchProjects();
-                    }
-                  } else {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Failed to create project: ${response.statusCode}')),
-                      );
-                    }
-                  }
-                } catch (e) {
-                  debugPrint('Error creating project: $e');
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Error: $e')),
-                    );
-                  }
-                }
-              },
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF667eea),
                 foregroundColor: Colors.white,
               ),
-              child: const Text('Create'),
+              child: createLoading
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Create'),
             ),
           ],
+        ),
         );
       },
     );

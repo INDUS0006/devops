@@ -11,14 +11,12 @@ import 'package:main_login/main.dart' as main_login;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'parent-profile.dart';
-import 'parent-academics.dart';
 import 'parent-bus.dart';
-import 'parent-calendar.dart';
-import 'parent-daily-task.dart';
+import 'parent_daily_tasks_homework.dart';
 import 'parent-Activities.dart' as activities;
+import 'parent_awards.dart';
 import 'parent-Extracurricular.dart';
 import 'parent-gallery.dart';
-import 'parent-homework.dart';
 import 'parent-projects.dart';
 import 'parent-results.dart';
 import 'parent-test.dart';
@@ -204,17 +202,19 @@ class _HomeScreenState extends State<HomeScreen> {
   int currentMonth = DateTime.now().month - 1; // 0-indexed for month names
   int currentYear = DateTime.now().year;
 
-  String _overallScore = '84%';
+  String _overallScore = '—%';
   String _attendanceRate = '0%';
-  String _classRank = '7th';
+  String _classRank = '—';
   String _selectedGradePeriod = 'Monthly'; // For grades period selection
   String _selectedAttendancePeriod = 'Monthly'; // For attendance period selection
+  List<dynamic> _grades = []; // From API for performance overview
   String? _schoolName;
   String? _schoolId;
   String? _logoUrl;
   String? _studentId; // Added to store the current student ID
   int _notificationUnreadCount = 0;
   String _studyMaterialCount = '...'; // Study Material count
+  int _awardsCount = 0;
 
   @override
   void initState() {
@@ -363,41 +363,56 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _fetchExams({String? studentId}) async {
     try {
       final idToUse = studentId ?? _studentId;
-      // If logic: if idToUse is null, we proceed (api handles it by user token), 
-      // OR we return if we want to be strict. Here we want to be permissive for student logins.
-      
       debugPrint('Fetching exams. ID provided/cached: $idToUse');
       final exams = await api.ApiService.fetchStudentExams(studentId: idToUse);
       final allExams = await api.ApiService.fetchAllExams(studentId: idToUse);
-      
-      if (exams != null && mounted) {
-        setState(() {
-          // Fix for Exam Count: User wants accurate total count (Past + Upcoming)
-          // Previously this was filtering for only 'upcoming'
-          // Now we use the total length of fetched exams
-          int upcomingCount = allExams?.length ?? exams.length;
-          
-          
-          // CRITICAL FIX: Preserve existing attendance history before overwriting mockData
-          final currentAttendanceHistory = mockData.attendanceHistory;
-          
-          mockData = DashboardData(
-            userName: mockData.userName,
-            totalHomework: mockData.totalHomework,
-            upcomingTests: upcomingCount.toString(),
-            totalResults: mockData.totalResults,
-            academicsScore: mockData.academicsScore,
-            extracurricularCount: mockData.extracurricularCount,
-            feesStatus: mockData.feesStatus,
-            busDetails: mockData.busDetails,
-            homework: mockData.homework,
-            tests: mockData.tests,
-            results: mockData.results,
-          );
-          // Restore attendance history
-          mockData.attendanceHistory = currentAttendanceHistory;
+
+      if (exams == null || !mounted) return;
+
+      final now = DateTime.now();
+      final upcoming = <Map<String, dynamic>>[];
+      for (final e in exams) {
+        if (e is! Map) continue;
+        final dateStr = e['date']?.toString() ?? e['exam_date']?.toString();
+        if (dateStr == null) continue;
+        DateTime? dt;
+        try { dt = DateTime.parse(dateStr); } catch (_) {}
+        if (dt != null && dt.isAfter(now)) {
+          upcoming.add(Map<String, dynamic>.from(e));
+        }
+      }
+      upcoming.sort((a, b) {
+        final da = a['date']?.toString() ?? a['exam_date']?.toString() ?? '';
+        final db = b['date']?.toString() ?? b['exam_date']?.toString() ?? '';
+        return da.compareTo(db);
+      });
+      final latestUpcoming = upcoming.take(2).toList();
+      final testsList = <Map<String, String>>[];
+      for (final e in latestUpcoming) {
+        testsList.add({
+          'subject': e['subject']?.toString() ?? e['title']?.toString() ?? 'Exam',
+          'date': e['date']?.toString() ?? e['exam_date']?.toString().split('T').first ?? '—',
+          'duration': e['duration']?.toString() ?? 'N/A',
         });
       }
+
+      setState(() {
+        final currentAttendanceHistory = mockData.attendanceHistory;
+        mockData = DashboardData(
+          userName: mockData.userName,
+          totalHomework: mockData.totalHomework,
+          upcomingTests: (allExams?.length ?? exams.length).toString(),
+          totalResults: mockData.totalResults,
+          academicsScore: mockData.academicsScore,
+          extracurricularCount: mockData.extracurricularCount,
+          feesStatus: mockData.feesStatus,
+          busDetails: mockData.busDetails,
+          homework: mockData.homework,
+          tests: testsList,
+          results: mockData.results,
+        );
+        mockData.attendanceHistory = currentAttendanceHistory;
+      });
     } catch (e) {
       debugPrint('Error fetching exams: $e');
     }
@@ -523,10 +538,14 @@ class _HomeScreenState extends State<HomeScreen> {
       final parentData = await api.ApiService.fetchParentProfile();
       if (parentData != null) {
         // ... (Existing parent logic) ...
-        _schoolId = parentData['school_id']?.toString();
-        _schoolName = parentData['school_name']?.toString();
-        _logoUrl = parentData['logo_url']?.toString();
-        
+        // Only overwrite school details when API returns non-empty values so we don't clear cached name/logo
+        final fromApiSchoolId = parentData['school_id']?.toString();
+        final fromApiSchoolName = parentData['school_name']?.toString();
+        final fromApiLogoUrl = parentData['logo_url']?.toString();
+        if (fromApiSchoolId != null && fromApiSchoolId.isNotEmpty && fromApiSchoolId != 'null') _schoolId = fromApiSchoolId;
+        if (fromApiSchoolName != null && fromApiSchoolName.isNotEmpty && fromApiSchoolName != 'null') _schoolName = fromApiSchoolName;
+        if (fromApiLogoUrl != null && fromApiLogoUrl.isNotEmpty && fromApiLogoUrl != 'null') _logoUrl = fromApiLogoUrl;
+
         // Save to cache immediately if available
         if (_logoUrl != null || _schoolName != null) {
           _saveSchoolDetailsToCache(_schoolName, _logoUrl);
@@ -575,6 +594,19 @@ class _HomeScreenState extends State<HomeScreen> {
               }
             }
           }
+          // Set awards count for selected student (for dashboard stat card)
+          if (_studentId != null && parentData['students'] is List) {
+            for (var s in parentData['students'] as List) {
+              if (s is Map) {
+                final sid = s['student_id']?.toString() ?? s['id']?.toString();
+                if (sid == _studentId) {
+                  final awards = s['awards'];
+                  _awardsCount = (awards is List) ? awards.length : 0;
+                  break;
+                }
+              }
+            }
+          }
         }
       } else {
          // Parent data is null, try Student Profile fallback
@@ -590,11 +622,15 @@ class _HomeScreenState extends State<HomeScreen> {
                  _studentId = studentData['id'].toString();
              }
              
-             // Extract school info
+             // Extract school info (only set when non-empty so we don't clear cached name/logo)
              if (studentData['school'] != null && studentData['school'] is Map) {
-                _schoolId = studentData['school']['school_id']?.toString();
-                _schoolName = studentData['school']['school_name']?.toString();
+                final sid = studentData['school']['school_id']?.toString();
+                final sname = studentData['school']['school_name']?.toString();
+                if (sid != null && sid.isNotEmpty && sid != 'null') _schoolId = sid;
+                if (sname != null && sname.isNotEmpty && sname != 'null') _schoolName = sname;
              }
+             final awards = studentData['awards'];
+             _awardsCount = (awards is List) ? awards.length : 0;
          }
       }
       
@@ -630,6 +666,7 @@ class _HomeScreenState extends State<HomeScreen> {
         // We have a student ID, fetch specific data
         debugPrint('Fetching specific data for student: $_studentId');
         await _fetchAttendance(studentId: _studentId);
+        await _fetchGrades();
         await _fetchExams(studentId: _studentId);
         await _fetchHomework(studentId: _studentId);
         await _fetchBusDetails(studentId: _studentId);
@@ -639,6 +676,7 @@ class _HomeScreenState extends State<HomeScreen> {
       } else {
          debugPrint('No student ID found, attempting fetch without ID (Student user context)');
          await _fetchAttendance();
+         await _fetchGrades();
          await _fetchExams();
          await _fetchHomework();
          await _fetchBusDetails();
@@ -693,42 +731,38 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadSchoolName() async {
     try {
-      if (_schoolId == null || _schoolId!.isEmpty) return;
-      
-      final headers = await api.ApiService.getAuthHeaders();
-      
-      // Try super-admin endpoint to get school by school_id
-      final response = await http.get(
-        Uri.parse('http://localhost:8000/api/super-admin/schools/$_schoolId/'),
-        headers: headers,
-      ).timeout(const Duration(seconds: 10));
-      
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data is Map) {
-          setState(() {
-            _schoolName = data['school_name']?.toString() ?? 'School';
-            _logoUrl = data['logo_url']?.toString();
-          });
-          _saveSchoolDetailsToCache(_schoolName, _logoUrl);
-          return;
-        }
-      }
-      
-      // Fallback: try to extract from parent profile if student.school is available
+      // Fallback 1: try parent profile first (same API we already use; has school_name at top level or on students)
       try {
         final parentData = await api.ApiService.fetchParentProfile();
         if (parentData != null) {
+          final topLevelName = parentData['school_name']?.toString();
+          if (topLevelName != null && topLevelName.trim().isNotEmpty && topLevelName != 'null') {
+            if (mounted) {
+              setState(() {
+                _schoolName = topLevelName;
+                _logoUrl = parentData['logo_url']?.toString() ?? _logoUrl;
+              });
+              _saveSchoolDetailsToCache(_schoolName, _logoUrl);
+            }
+            return;
+          }
           final students = parentData['students'];
           if (students is List && students.isNotEmpty) {
-            final student = students[0];
-            if (student is Map) {
-              final school = student['school'];
-              if (school is Map && school['school_name'] != null) {
-                setState(() {
-                  _schoolName = school['school_name']?.toString() ?? 'School';
-                });
-                return;
+            for (var student in students) {
+              if (student is Map) {
+                final name = student['school_name']?.toString() ??
+                    student['school']?['school_name']?.toString() ??
+                    student['school']?['name']?.toString();
+                if (name != null && name.trim().isNotEmpty && name != 'null') {
+                  if (mounted) {
+                    setState(() {
+                      _schoolName = name;
+                      _logoUrl = parentData['logo_url']?.toString() ?? _logoUrl;
+                    });
+                    _saveSchoolDetailsToCache(_schoolName, _logoUrl);
+                  }
+                  return;
+                }
               }
             }
           }
@@ -736,15 +770,46 @@ class _HomeScreenState extends State<HomeScreen> {
       } catch (e) {
         debugPrint('Failed to extract school from profile: $e');
       }
-      
-      setState(() {
-        _schoolName = 'School';
-      });
+
+      // Fallback 2: super-admin schools endpoint (use same base URL as rest of app)
+      if (_schoolId != null && _schoolId!.trim().isNotEmpty && _schoolId != 'null') {
+        final headers = await api.ApiService.getAuthHeaders();
+        final baseUrl = api.ApiService.baseUrl;
+        final response = await http.get(
+          Uri.parse('$baseUrl/super-admin/schools/$_schoolId/'),
+          headers: headers,
+        ).timeout(const Duration(seconds: 10));
+
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          if (data is Map) {
+            final name = data['school_name']?.toString();
+            if (name != null && name.trim().isNotEmpty && name != 'null') {
+              if (mounted) {
+                setState(() {
+                  _schoolName = name;
+                  _logoUrl = data['logo_url']?.toString() ?? _logoUrl;
+                });
+                _saveSchoolDetailsToCache(_schoolName, _logoUrl);
+              }
+              return;
+            }
+          }
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _schoolName = _schoolName ?? 'School';
+        });
+      }
     } catch (e) {
       debugPrint('Failed to load school name: $e');
-      setState(() {
-        _schoolName = 'School';
-      });
+      if (mounted) {
+        setState(() {
+          _schoolName = _schoolName ?? 'School';
+        });
+      }
     }
   }
 
@@ -761,6 +826,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       if (_studentId != null) {
           await _fetchAttendance(studentId: _studentId);
+          await _fetchGrades();
           await _fetchExams(studentId: _studentId);
           await _fetchHomework(studentId: _studentId);
           await _fetchBusDetails(studentId: _studentId);
@@ -768,18 +834,89 @@ class _HomeScreenState extends State<HomeScreen> {
           await _fetchActivities(studentId: _studentId);
       } else {
           await _fetchAttendance();
+          await _fetchGrades();
           await _fetchExams();
           await _fetchHomework();
           await _fetchBusDetails();
           await _fetchRecentEvents();
           await _fetchActivities();
       }
-      // Re-load school details too just in case
       await _loadSchoolName();
-      
       _showSnackBar('Performance data updated!');
     } catch (e) {
       _showSnackBar('Failed to refresh data.');
+    }
+  }
+
+  /// Fetch grades from API and update _grades, _overallScore, and mockData.results (1-2 latest).
+  Future<void> _fetchGrades() async {
+    try {
+      final list = await api.ApiService.fetchStudentResults();
+      final grades = list is List ? list : [];
+      if (!mounted) return;
+      double avgPct = 0;
+      int count = 0;
+      for (final g in grades) {
+        if (g is! Map) continue;
+        final s = g['score'];
+        final t = g['total_marks'];
+        if (s != null && t != null) {
+          final snum = (s is num) ? s.toDouble() : double.tryParse(s.toString());
+          final tnum = (t is num) ? t.toDouble() : double.tryParse(t.toString());
+          if (snum != null && tnum != null && tnum > 0) {
+            avgPct += (snum / tnum * 100);
+            count++;
+          }
+        }
+      }
+      // Latest 1-2 results for dashboard (API returns newest first)
+      final resultsList = <Map<String, dynamic>>[];
+      for (final g in grades.take(2)) {
+        if (g is! Map) continue;
+        final s = g['score'];
+        final t = g['total_marks'];
+        int pct = 0;
+        if (s != null && t != null) {
+          final snum = (s is num) ? s.toDouble() : double.tryParse(s.toString());
+          final tnum = (t is num) ? t.toDouble() : double.tryParse(t.toString());
+          if (snum != null && tnum != null && tnum > 0) {
+            pct = (snum / tnum * 100).round();
+          }
+        }
+        final dateStr = g['date']?.toString() ?? '';
+        final dateDisplay = dateStr.contains('T') ? dateStr.split('T')[0] : dateStr;
+        resultsList.add({
+          'subject': g['subject']?.toString() ?? '—',
+          'examType': g['examType']?.toString() ?? 'Exam',
+          'score': pct,
+          'grade': g['grade']?.toString() ?? '—',
+          'date': dateDisplay.isNotEmpty ? dateDisplay : '—',
+        });
+      }
+
+      setState(() {
+        _grades = grades;
+        _overallScore = count > 0 ? '${(avgPct / count).round()}%' : '—%';
+        final currentAttendanceHistory = mockData.attendanceHistory;
+        mockData = DashboardData(
+          userName: mockData.userName,
+          totalHomework: mockData.totalHomework,
+          upcomingTests: mockData.upcomingTests,
+          totalResults: mockData.totalResults,
+          academicsScore: mockData.academicsScore,
+          extracurricularCount: mockData.extracurricularCount,
+          feesStatus: mockData.feesStatus,
+          busDetails: mockData.busDetails,
+          homework: mockData.homework,
+          tests: mockData.tests,
+          results: resultsList,
+          recentEvents: mockData.recentEvents,
+        );
+        mockData.attendanceHistory = currentAttendanceHistory;
+      });
+    } catch (e) {
+      debugPrint('Error fetching grades: $e');
+      if (mounted) setState(() => _grades = []);
     }
   }
 
@@ -864,12 +1001,12 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       {
         'icon': Icons.check_circle_outline,
-        'number': 'Tasks',
-        'label': 'Daily Tasks',
+        'number': 'Tasks & HW',
+        'label': 'Daily Tasks & Homework',
         'color': const Color(0xFF20c997),
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const DailyTasksPage()),
+          MaterialPageRoute(builder: (context) => const DailyTasksAndHomeworkPage()),
         ),
       },
       {
@@ -893,26 +1030,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       },
       {
-        'icon': Icons.assignment,
-        'number': mockData.totalHomework,
-        'label': 'Homework',
-        'color': const Color(0xFF764ba2),
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const HomeworkDashboardScreen()),
-        ),
-      },
-      {
-        'icon': Icons.school,
-        'number': mockData.academicsScore,
-        'label': 'Academics',
-        'color': const Color(0xFF5A67C4), // Primary
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => AcademicsPage(studentId: _studentId)),
-        ),
-      },
-      {
         'icon': Icons.sports_soccer,
         'number': mockData.extracurricularCount,
         'label': 'Activities',
@@ -920,6 +1037,16 @@ class _HomeScreenState extends State<HomeScreen> {
         'action': () => Navigator.push(
           context,
           MaterialPageRoute(builder: (context) => activities.ActivityScreen(studentId: _studentId)),
+        ),
+      },
+      {
+        'icon': Icons.emoji_events,
+        'number': _awardsCount.toString(),
+        'label': 'Awards',
+        'color': const Color(0xFFEAB308),
+        'action': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => ParentAwardsPage(studentId: _studentId)),
         ),
       },
       {
@@ -948,16 +1075,6 @@ class _HomeScreenState extends State<HomeScreen> {
         'label': 'Teacher',
         'color': const Color(0xFFe83e8c),
         'action': () => _showChatDialog(context),
-      },
-      {
-        'icon': Icons.calendar_month,
-        'number': 'Calendar',
-        'label': 'Academic Calendar',
-        'color': const Color(0xFF6c757d),
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const AcademicCalendarPage()),
-        ),
       },
     ];
 
@@ -1125,28 +1242,72 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildGradesChart() {
-    // Data for different periods
-    Map<String, Map<String, dynamic>> periodData = {
-      'Monthly': {
-        'labels': ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
-        'percentages': [93, 94, 86, 90, 89, 86],
-      },
-      'Quarterly': {
-        'labels': ['Q1', 'Q2', 'Q3', 'Q4'],
-        'percentages': [91, 89, 92, 88],
-      },
-      'Half-Yearly': {
-        'labels': ['H1 2024', 'H2 2024'],
-        'percentages': [90, 90],
-      },
-      'Annually': {
-        'labels': ['2022', '2023', '2024'],
-        'percentages': [88, 91, 90],
-      },
+  /// Build grade chart data from _grades (date, score, total_marks) aggregated by period.
+  Map<String, Map<String, dynamic>> _buildGradePeriodData() {
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final monthly = <String, List<double>>{};
+    final quarterly = <String, List<double>>{};
+    final halfYearly = <String, List<double>>{};
+    final annually = <String, List<double>>{};
+    for (final g in _grades) {
+      if (g is! Map) continue;
+      final dateStr = g['date']?.toString();
+      final s = g['score'];
+      final t = g['total_marks'];
+      if (dateStr == null || s == null || t == null) continue;
+      final snum = (s is num) ? s.toDouble() : double.tryParse(s.toString());
+      final tnum = (t is num) ? t.toDouble() : double.tryParse(t.toString());
+      if (snum == null || tnum == null || tnum <= 0) continue;
+      final double pct = (snum / tnum * 100);
+      DateTime? dt;
+      try { dt = DateTime.parse(dateStr); } catch (_) {}
+      if (dt == null) continue;
+      final mKey = '${monthNames[dt.month - 1]} ${dt.year}';
+      monthly.putIfAbsent(mKey, () => []).add(pct);
+      final q = (dt.month - 1) ~/ 3 + 1;
+      final qKey = 'Q$q ${dt.year}';
+      quarterly.putIfAbsent(qKey, () => []).add(pct);
+      final h = dt.month <= 6 ? 1 : 2;
+      final hKey = 'H$h ${dt.year}';
+      halfYearly.putIfAbsent(hKey, () => []).add(pct);
+      final yKey = '${dt.year}';
+      annually.putIfAbsent(yKey, () => []).add(pct);
+    }
+    double avg(List<double> list) => list.isEmpty ? 0.0 : list.reduce((a, b) => a + b) / list.length;
+    List<String> sortKeys(Map<String, List<double>> m) {
+      final keys = m.keys.toList();
+      keys.sort((a, b) {
+        final aParts = a.split(' ');
+        final bParts = b.split(' ');
+        int aYear = int.tryParse(aParts.last) ?? 0;
+        int bYear = int.tryParse(bParts.last) ?? 0;
+        if (aYear != bYear) return aYear.compareTo(bYear);
+        if (a.startsWith('Q')) {
+          int aQ = int.tryParse(a.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          int bQ = int.tryParse(b.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          return aQ.compareTo(bQ);
+        }
+        if (a.startsWith('H')) return a.compareTo(b);
+        return a.compareTo(b);
+      });
+      return keys;
+    }
+    List<String> takeLast(List<String> keys, int n) => keys.length <= n ? keys : keys.sublist(keys.length - n);
+    final mKeys = takeLast(sortKeys(monthly), 6);
+    final qKeys = takeLast(sortKeys(quarterly), 4);
+    final hKeys = takeLast(sortKeys(halfYearly), 2);
+    final aKeys = takeLast(sortKeys(annually), 3);
+    return {
+      'Monthly': {'labels': mKeys, 'percentages': mKeys.map((k) => avg(monthly[k]!).round()).toList()},
+      'Quarterly': {'labels': qKeys, 'percentages': qKeys.map((k) => avg(quarterly[k]!).round()).toList()},
+      'Half-Yearly': {'labels': hKeys, 'percentages': hKeys.map((k) => avg(halfYearly[k]!).round()).toList()},
+      'Annually': {'labels': aKeys, 'percentages': aKeys.map((k) => avg(annually[k]!).round()).toList()},
     };
+  }
 
-    final currentData = periodData[_selectedGradePeriod]!;
+  Widget _buildGradesChart() {
+    final periodData = _buildGradePeriodData();
+    final currentData = periodData[_selectedGradePeriod] ?? {'labels': <String>[], 'percentages': <int>[]};
     final labels = currentData['labels'] as List<String>;
     final percentages = currentData['percentages'] as List<int>;
     final maxPercentage = 100;
@@ -1238,11 +1399,18 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 20),
 
-          // Bar Chart
-          // FIX: Increased height from 200 to 220 to prevent overflow in the chart column
+          // Bar Chart (from database grades)
           SizedBox(
             height: 220,
-            child: Row(
+            child: labels.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No grade data yet. Grades will appear here once recorded.',
+                      style: TextStyle(color: Colors.grey, fontSize: 14),
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                : Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: List.generate(labels.length, (index) {
@@ -1305,7 +1473,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  'Column Chart: Monthly grade percentages showing academic performance',
+                  'Column Chart: Grade percentages from your records',
                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1317,28 +1485,60 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildAttendanceChart() {
-    // Data for different periods
-    Map<String, Map<String, dynamic>> periodData = {
-      'Monthly': {
-        'labels': ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'],
-        'percentages': [85, 89, 93, 90, 93, 90],
-      },
-      'Quarterly': {
-        'labels': ['Q1', 'Q2', 'Q3', 'Q4'],
-        'percentages': [89, 91, 92, 90],
-      },
-      'Half-Yearly': {
-        'labels': ['H1 2024', 'H2 2024'],
-        'percentages': [90, 91],
-      },
-      'Annually': {
-        'labels': ['2022', '2023', '2024'],
-        'percentages': [87, 90, 91],
-      },
+  /// Build attendance chart data from mockData.attendanceHistory (from API).
+  Map<String, Map<String, dynamic>> _buildAttendancePeriodData() {
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final monthly = <String, List<String>>{}; // present | absent per period
+    final quarterly = <String, List<String>>{};
+    final halfYearly = <String, List<String>>{};
+    final annually = <String, List<String>>{};
+    for (final record in mockData.attendanceHistory) {
+      if (record is! Map) continue;
+      final dateStr = record['date']?.toString();
+      final status = record['status']?.toString().toLowerCase().trim() ?? '';
+      if (dateStr == null) continue;
+      DateTime? dt;
+      try { dt = DateTime.parse(dateStr.contains('T') ? dateStr : '${dateStr}T00:00:00'); } catch (_) {}
+      if (dt == null) continue;
+      final mKey = '${monthNames[dt.month - 1]} ${dt.year}';
+      monthly.putIfAbsent(mKey, () => []).add(status == 'present' ? 'p' : 'a');
+      final q = (dt.month - 1) ~/ 3 + 1;
+      quarterly.putIfAbsent('Q$q ${dt.year}', () => []).add(status == 'present' ? 'p' : 'a');
+      final h = dt.month <= 6 ? 1 : 2;
+      halfYearly.putIfAbsent('H$h ${dt.year}', () => []).add(status == 'present' ? 'p' : 'a');
+      annually.putIfAbsent('${dt.year}', () => []).add(status == 'present' ? 'p' : 'a');
+    }
+    int pct(List<String> list) {
+      if (list.isEmpty) return 0;
+      final p = list.where((e) => e == 'p').length;
+      return (p / list.length * 100).round();
+    }
+    List<String> sortKeys(Map<String, List<String>> m) {
+      final keys = m.keys.toList();
+      keys.sort((a, b) {
+        final aY = int.tryParse(a.split(' ').last) ?? 0;
+        final bY = int.tryParse(b.split(' ').last) ?? 0;
+        if (aY != bY) return aY.compareTo(bY);
+        return a.compareTo(b);
+      });
+      return keys;
+    }
+    List<String> takeLast(List<String> keys, int n) => keys.length <= n ? keys : keys.sublist(keys.length - n);
+    final mKeys = takeLast(sortKeys(monthly), 6);
+    final qKeys = takeLast(sortKeys(quarterly), 4);
+    final hKeys = takeLast(sortKeys(halfYearly), 2);
+    final aKeys = takeLast(sortKeys(annually), 3);
+    return {
+      'Monthly': {'labels': mKeys, 'percentages': mKeys.map((k) => pct(monthly[k]!)).toList()},
+      'Quarterly': {'labels': qKeys, 'percentages': qKeys.map((k) => pct(quarterly[k]!)).toList()},
+      'Half-Yearly': {'labels': hKeys, 'percentages': hKeys.map((k) => pct(halfYearly[k]!)).toList()},
+      'Annually': {'labels': aKeys, 'percentages': aKeys.map((k) => pct(annually[k]!)).toList()},
     };
+  }
 
-    final currentData = periodData[_selectedAttendancePeriod]!;
+  Widget _buildAttendanceChart() {
+    final periodData = _buildAttendancePeriodData();
+    final currentData = periodData[_selectedAttendancePeriod] ?? {'labels': <String>[], 'percentages': <int>[]};
     final months = currentData['labels'] as List<String>;
     final percentages = currentData['percentages'] as List<int>;
 
@@ -1429,11 +1629,18 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 20),
 
-          // Line Chart
-          // FIX: Increased height from 180 to 200 for safe rendering of labels
+          // Line Chart (from database attendance)
           SizedBox(
             height: 200,
-            child: CustomPaint(
+            child: months.isEmpty
+                ? const Center(
+                    child: Text(
+                      'No attendance data yet.',
+                      style: TextStyle(color: Colors.grey, fontSize: 14),
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                : CustomPaint(
               painter: _LineChartPainter(
                 months: months,
                 percentages: percentages,
@@ -1448,7 +1655,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  'Line Chart: Monthly attendance percentages showing attendance trends',
+                  'Line Chart: Attendance percentages from your records',
                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1992,7 +2199,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 16),
                 Flexible(
                   child: Text(
-                    _schoolName ?? 'School',
+                    (_schoolName != null && _schoolName!.trim().isNotEmpty && _schoolName != 'null')
+                        ? _schoolName!
+                        : 'School',
                     style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
@@ -2105,9 +2314,10 @@ class _HomeScreenState extends State<HomeScreen> {
         child: _buildHeader(),
       ),
       // Add Floating Action Button for Chat
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20.0),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Dashboard Title Section (Gradient Text simulated with ShaderMask)
@@ -2174,14 +2384,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 30),
 
-            // Bus Details Section (fetched from API when student is added to a bus)
-            _SectionCard(
-              title: '🚌 Bus Details',
-              child: _BusDetailsCard(details: mockData.busDetails, studentId: _studentId),
-            ),
             const SizedBox(height: 100), // Space for floating button
           ],
         ),
+      ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showChatDialog(context),
@@ -2680,6 +2886,15 @@ class _TestsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (tests.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Text(
+          'No upcoming tests. Check back later.',
+          style: TextStyle(fontSize: 14, color: Colors.grey),
+        ),
+      );
+    }
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -2697,15 +2912,15 @@ class _TestsList extends StatelessWidget {
           ),
           child: ListTile(
             title: Text(
-              '${item['subject']!} Test',
+              '${item['subject'] ?? 'Exam'} Test',
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 16,
-              ), // Bolder
+              ),
             ),
             subtitle: Text(
-              'Date: ${item['date']!} • Duration: ${item['duration']!}',
-              style: const TextStyle(fontSize: 13), // Adjusted size
+              'Date: ${item['date'] ?? '—'} • Duration: ${item['duration'] ?? 'N/A'}',
+              style: const TextStyle(fontSize: 13),
             ),
             trailing: Chip(
               label: const Text(
@@ -2731,6 +2946,15 @@ class _ResultsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (results.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Text(
+          'No results yet. They will appear here once grades are recorded.',
+          style: TextStyle(fontSize: 14, color: Colors.grey),
+        ),
+      );
+    }
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -2748,15 +2972,15 @@ class _ResultsList extends StatelessWidget {
           ),
           child: ListTile(
             title: Text(
-              '${item['subject']} - ${item['examType']}',
+              '${item['subject'] ?? '—'} - ${item['examType'] ?? 'Exam'}',
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 16,
-              ), // Bolder
+              ),
             ),
             subtitle: Text(
-              'Score: ${item['score']}% • Grade: ${item['grade']} • Date: ${item['date']}',
-              style: const TextStyle(fontSize: 13), // Adjusted size
+              'Score: ${item['score'] ?? '—'}% • Grade: ${item['grade'] ?? '—'} • Date: ${item['date'] ?? '—'}',
+              style: const TextStyle(fontSize: 13),
             ),
             trailing: const Chip(
               label: Text(
@@ -5604,11 +5828,10 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
                              msg['id']?.toString() ?? 
                              DateTime.now().toUtc().millisecondsSinceEpoch.toString();
             final senderId = sender?['user_id']?.toString() ?? sender?['id']?.toString();
-            // Extract sender name with better fallback logic
+            // Extract sender name with better fallback logic (match teacher portal group chat)
             String? displaySenderName = msg['sender_name']?.toString();
             if (displaySenderName == null || displaySenderName.isEmpty || displaySenderName == 'Unknown') {
               displaySenderName = senderName;
-              // If still empty, try full_name from sender object
               if ((displaySenderName == null || displaySenderName.isEmpty) && sender != null) {
                 final fullName = sender['full_name']?.toString();
                 if (fullName != null && fullName.isNotEmpty && fullName != 'null') {
@@ -5616,6 +5839,9 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
                 } else {
                   displaySenderName = sender['username']?.toString();
                 }
+              }
+              if (displaySenderName == null || displaySenderName.isEmpty) {
+                displaySenderName = widget.isGroup ? 'Member' : null;
               }
             }
             
@@ -5757,7 +5983,11 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
             
             _messageIds.add(messageId);
             
-            final sn = senderName.isNotEmpty ? senderName : sender?['username']?.toString();
+            String? sn = msg['sender_name']?.toString();
+            if (sn == null || sn.isEmpty || sn == 'Unknown') {
+              sn = senderName.isNotEmpty ? senderName : sender?['full_name']?.toString();
+              if (sn == null || sn.isEmpty) sn = sender?['username']?.toString();
+            }
             return Map<String, dynamic>.from({
               'text': msg['message']?.toString() ?? msg['subject']?.toString() ?? '',
               'isTeacher': isTeacher,
@@ -5994,7 +6224,7 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
                     'timestamp': timestamp,
                     'attachment_url': decoded['attachment_url'],
                     'attachment_name': decoded['attachment_name'],
-                    'sender_name': decoded['sender']?.toString(),
+                    'sender_name': _extractSenderName(decoded) ?? (widget.isGroup ? 'Member' : (widget.contact['name']?.toString() ?? 'Teacher')),
                     'sender_id': decoded['sender_id']?.toString(),
                     'replied_to_id': decoded['replied_to_id']?.toString(),
                     'replied_to_sender_name': decoded['replied_to_sender_name']?.toString(),
@@ -6041,7 +6271,7 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
                     'is_read': false,
                     'attachment_url': decoded['attachment_url'],
                     'attachment_name': decoded['attachment_name'],
-                    'sender_name': decoded['sender']?.toString(),
+                    'sender_name': _extractSenderName(decoded) ?? (widget.isGroup ? 'Member' : (widget.contact['name']?.toString() ?? 'You')),
                     'sender_id': decoded['sender_id']?.toString(),
                     // Always preserve reply metadata - use decoded if available, otherwise keep existing
                     'replied_to_id': decoded['replied_to_id']?.toString() ?? oldReplyId,
@@ -6101,7 +6331,7 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
                     'is_read': false,
                     'attachment_url': decoded['attachment_url'],
                     'attachment_name': decoded['attachment_name'],
-                    'sender_name': decoded['sender']?.toString(),
+                    'sender_name': _extractSenderName(decoded) ?? (widget.isGroup ? 'Member' : (widget.contact['name']?.toString() ?? 'You')),
                     'sender_id': decoded['sender_id']?.toString(),
                     'replied_to_id': decoded['replied_to_id']?.toString() ?? _messages[tempMatchIndex]['replied_to_id'],
                     'replied_to_sender_name': decoded['replied_to_sender_name']?.toString() ?? _messages[tempMatchIndex]['replied_to_sender_name'],
@@ -6131,7 +6361,7 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
                   'is_read': false, // Single tick until recipient reads (double tick)
                   'attachment_url': decoded['attachment_url'],
                   'attachment_name': decoded['attachment_name'],
-                  'sender_name': _extractSenderName(decoded),
+                  'sender_name': _extractSenderName(decoded) ?? (widget.isGroup ? 'Member' : (widget.contact['name']?.toString() ?? 'Teacher')),
                   'sender_id': decoded['sender_id']?.toString(),
                   'replied_to_id': decoded['replied_to_id']?.toString(),
                   'replied_to_sender_name': decoded['replied_to_sender_name']?.toString(),
@@ -6406,10 +6636,11 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
           ],
         ),
       ),
-      body: Column(
-        children: [
-          // Messages
-          Expanded(
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Messages
+            Expanded(
             child: (_isLoadingMessages && _messages.isEmpty)
                 ? const Center(child: CircularProgressIndicator())
                 : _messages.isEmpty
@@ -6581,6 +6812,7 @@ class _UnifiedChatScreenState extends State<_UnifiedChatScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -7673,7 +7905,7 @@ class _DayDetailsDialogState extends State<DayDetailsDialog> {
               if (_isLoading)
                 const Center(child: CircularProgressIndicator())
               else ...[
-                _buildListSection('📝 Exams', _exams, 'No exams scheduled'),
+                _buildExamsSections(_exams),
                 const SizedBox(height: 10),
                 _buildListSection('🌟 Events', _events, 'No events today'),
               ],
@@ -7711,6 +7943,43 @@ class _DayDetailsDialogState extends State<DayDetailsDialog> {
           ),
           child: Text(status, style: TextStyle(color: color, fontWeight: FontWeight.bold)),
         ),
+      ],
+    );
+  }
+
+  Widget _buildExamsSections(List<dynamic> exams) {
+    final managementExams = exams.where((e) => e['source'] == 'management').toList();
+    final teacherExams = exams.where((e) => e['source'] != 'management').toList(); // teacher or legacy
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('The Exam From Management Side', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 5),
+        if (managementExams.isEmpty)
+          const Text('No exams from management', style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic))
+        else
+          ...managementExams.map((item) => Card(
+            margin: const EdgeInsets.only(bottom: 4),
+            child: ListTile(
+              dense: true,
+              title: Text(item['title'] ?? item['subject'] ?? item['name'] ?? 'Detail'),
+              subtitle: Text(item['description'] ?? item['time'] ?? ''),
+            ),
+          )),
+        const SizedBox(height: 14),
+        Text('The Exam From Teacher Side', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 5),
+        if (teacherExams.isEmpty)
+          const Text('No exams from teacher', style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic))
+        else
+          ...teacherExams.map((item) => Card(
+            margin: const EdgeInsets.only(bottom: 4),
+            child: ListTile(
+              dense: true,
+              title: Text(item['title'] ?? item['subject'] ?? item['name'] ?? 'Detail'),
+              subtitle: Text(item['description'] ?? item['time'] ?? ''),
+            ),
+          )),
       ],
     );
   }

@@ -35,16 +35,29 @@ class FinancialDetailsSerializer(serializers.ModelSerializer):
             'date_of_birth': {'required': False, 'allow_null': True},
         }
 
+    # Writable fields only (avoid 400 from extra/unknown keys in request)
+    _WRITABLE_FIELD_NAMES = {'email', 'password', 'password2', 'full_name', 'phone', 'address', 'date_of_birth', 'gender'}
+
     def to_internal_value(self, data):
-        """Convert empty strings to None for optional fields so validation doesn't fail."""
+        """Convert empty strings to None for optional fields; keep only writable fields to avoid extra-key errors."""
         if not isinstance(data, dict):
             return super().to_internal_value(data)
         data = dict(data)
-        if data.get('date_of_birth') == '':
-            data['date_of_birth'] = None
-        if data.get('gender') == '':
-            data['gender'] = None
-        return super().to_internal_value(data)
+        # Normalize keys: accept snake_case and lowercase (e.g. dateofbirth -> date_of_birth)
+        key_aliases = {
+            'dateofbirth': 'date_of_birth', 'fullname': 'full_name', 'password2': 'password2',
+        }
+        normalized = {}
+        for k, v in data.items():
+            key_lower = k.lower().replace('-', '_') if isinstance(k, str) else k
+            target = key_aliases.get(key_lower, key_lower)
+            if target in self._WRITABLE_FIELD_NAMES:
+                normalized[target] = v
+        if normalized.get('date_of_birth') == '':
+            normalized['date_of_birth'] = None
+        if normalized.get('gender') == '':
+            normalized['gender'] = None
+        return super().to_internal_value(normalized)
 
     def get_first_name(self, obj):
         if not obj.full_name:

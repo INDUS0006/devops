@@ -373,14 +373,14 @@ class _CurriculumManagementPageState extends State<CurriculumManagementPage> {
       padding: const EdgeInsets.all(4),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: ['Daily', 'Weekly', 'Monthly'].map((filter) {
+        children: ['All', 'Daily', 'Weekly', 'Monthly'].map((filter) {
           bool isSelected = _selectedFilter == filter;
           return GestureDetector(
             onTap: () {
               setState(() {
                 _selectedFilter = filter;
-                if(filter == 'Daily' || filter == 'Weekly' || filter == 'Monthly') {
-                    _selectedDate = DateTime.now(); // Reset to today when switching modes
+                if (filter == 'Daily' || filter == 'Weekly' || filter == 'Monthly') {
+                  _selectedDate = DateTime.now(); // Reset to today when switching modes
                 }
                 _filterCurriculum(_searchQuery);
               });

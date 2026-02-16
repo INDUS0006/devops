@@ -9,14 +9,12 @@ import 'package:main_login/main.dart' as main_login;
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 // Navigation imports
-import 'teacher-assignment.dart';
 import 'teacher-attendance.dart';
 import 'teacher-exam.dart';
 import 'teacher-grades.dart';
 import 'teacher-profile.dart';
 import 'teacher-studymaterial.dart' as study_material;
 import 'teacher-timetable.dart' as timetable;
-import 'Teacher_classes.dart';
 import 'Teacher_class_students.dart';
 import 'Teacher_Communication.dart';
 import 'Teacher_Results.dart';
@@ -29,6 +27,7 @@ import 'services/api_service.dart' as api;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'services/fcm_service.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 // Removed: import 'screens/stat_detail.dart';
 // Definition for StatDetailScreen added below main file.
 
@@ -280,6 +279,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   late Future<DashboardData> _dashboardData;
   DateTime _currentDate = DateTime.now();
+  DateTime? _selectedCalendarDate; // Tapped date for details
   String _selectedAttendancePeriod =
       'Weekly'; // Separate for Attendance Performance
   String _selectedProgressPeriod =
@@ -292,6 +292,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String? _schoolId;
   String? _logoUrl; // Added logo URL
   int _notificationUnreadCount = 0;
+  String? _projectClassLookupMessage; // Shown in Create Project dialog when class+section exist
+  String? _createProjectSelectedClass; // Selected class in Create Project dropdown (Nursery to 12)
+  bool _createProjectLoading = false; // Loading state for Create Project button
+
+  // Class teacher: calendar shows attendance only for assigned class
+  bool _isClassTeacher = false;
+  String? _classTeacherClass;
+  String? _classTeacherSection;
+  Set<String> _attendanceCalendarDates = {}; // 'yyyy-MM-dd' when attendance recorded for my class
 
   @override
   void initState() {
@@ -299,6 +308,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _loadCachedSchoolDetails();
     _dashboardData = fetchDashboardData();
     _loadTeacherProfile();
+    _loadAttendanceCalendarDates();
     _initFcm();
     _loadNotificationCount();
   }
@@ -348,6 +358,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _schoolName = teacherProfile['school_name']?.toString();
         _logoUrl = teacherProfile['logo_url']?.toString();
 
+        _isClassTeacher = teacherProfile['is_class_teacher'] == true;
+        _classTeacherClass = teacherProfile['class_teacher_class']?.toString();
+        _classTeacherSection = teacherProfile['class_teacher_section']?.toString();
+
         debugPrint('Teacher username loaded: $_currentTeacherUsername');
         debugPrint('Teacher user_id loaded: $_currentTeacherUserId');
         debugPrint('School ID loaded: $_schoolId');
@@ -357,6 +371,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         if (mounted) {
           setState(() {});
           _saveSchoolDetailsToCache(_schoolName, _logoUrl);
+          _loadAttendanceCalendarDates();
         }
 
         // Fetch School Details (including Logo) in background for sync
@@ -432,6 +447,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  Future<void> _loadAttendanceCalendarDates() async {
+    if (!mounted) return;
+    try {
+      final data = await api.ApiService.fetchAttendanceCalendarDates(
+        _currentDate.year,
+        _currentDate.month,
+      );
+      final list = data['dates'];
+      final dates = list is List
+          ? Set<String>.from(list.map((e) => e?.toString() ?? ''))
+          : <String>{};
+      if (mounted) {
+        setState(() => _attendanceCalendarDates = dates);
+      }
+    } catch (e) {
+      debugPrint('Failed to load attendance calendar dates: $e');
+      if (mounted) setState(() => _attendanceCalendarDates = {});
+    }
+  }
+
   Future<void> _loadSchoolName() async {
     try {
       if (_schoolId == null || _schoolId!.isEmpty) return;
@@ -503,14 +538,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Navigation function to handle routing to different screens
   void _navigateToScreen(String label) {
     switch (label.toLowerCase()) {
-      case 'add-assignment':
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const AssignmentDashboardScreen(),
-          ),
-        );
-        break;
       case 'attendance':
         Navigator.push(
           context,
@@ -523,12 +550,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           MaterialPageRoute(
             builder: (context) => const StudentDashboardScreen(),
           ),
-        );
-        break;
-      case 'classes':
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const MyClassesPage()),
         );
         break;
       case 'communication':
@@ -698,6 +719,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     VoidCallback? onTap,
     bool showCreateButton = false,
     VoidCallback? onCreateTap,
+    bool showNumber = true,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -734,32 +756,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                   onTap: onTap,
                   child: Padding(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(8),
                     child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(icon, style: const TextStyle(fontSize: 24)),
-                          const SizedBox(height: 6),
-                          Text(
-                            number,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF333333),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(icon, style: const TextStyle(fontSize: 24)),
+                            const SizedBox(height: 4),
+                            if (showNumber)
+                              Text(
+                                number,
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF333333),
+                                ),
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                              ),
+                            if (showNumber) const SizedBox(height: 2),
+                            Text(
+                              label,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey.shade600,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 2,
                             ),
-                            textAlign: TextAlign.center,
-                          ),
-                          Text(
-                            label,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -928,8 +960,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  // Class options for Create Project / Edit Project: Nursery to Class 12
+  static const List<String> _kCreateProjectClassOptions = [
+    'Nursery', 'LKG', 'UKG',
+    'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6',
+    'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12',
+  ];
+
   // Create Project Dialog
   void _showCreateProjectDialog() async {
+    setState(() {
+      _projectClassLookupMessage = null;
+      _createProjectSelectedClass = null;
+    });
     final TextEditingController titleController = TextEditingController();
     final TextEditingController descriptionController = TextEditingController();
     final TextEditingController classController = TextEditingController();
@@ -938,97 +981,160 @@ class _DashboardScreenState extends State<DashboardScreen> {
     
     showDialog(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          title: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF667eea), Color(0xFF764ba2)],
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.folder, color: Colors.white, size: 24),
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            void lookupClass() async {
+              final c = classController.text.trim();
+              final s = sectionController.text.trim();
+              if (c.isEmpty || s.isEmpty) {
+                setState(() => _projectClassLookupMessage = null);
+                return;
+              }
+              await Future.delayed(const Duration(milliseconds: 400));
+              if (!dialogContext.mounted) return;
+              try {
+                final r = await api.ApiService.authenticatedRequest(
+                  'teacher/classes/?name=${Uri.encodeComponent(c)}&section=${Uri.encodeComponent(s)}',
+                  method: 'GET',
+                );
+                if (!dialogContext.mounted) return;
+                if (r.statusCode == 200) {
+                  final list = json.decode(r.body);
+                  if (list is List && list.isNotEmpty) {
+                    final first = list[0] as Map<String, dynamic>;
+                    final name = first['name']?.toString() ?? c;
+                    final sec = first['section']?.toString() ?? s;
+                    final students = first['students'] ?? 0;
+                    setState(() => _projectClassLookupMessage = '✓ $name - $sec found ($students students)');
+                  } else {
+                    setState(() => _projectClassLookupMessage = 'No class found for $c - $s');
+                  }
+                } else {
+                  setState(() => _projectClassLookupMessage = 'No class found for $c - $s');
+                }
+              } catch (_) {
+                if (dialogContext.mounted) setState(() => _projectClassLookupMessage = null);
+              }
+            }
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
               ),
-              const SizedBox(width: 12),
-              const Text(
-                'Create New Project',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: titleController,
-                  decoration: InputDecoration(
-                    labelText: 'Project Title',
-                    hintText: 'Enter project title',
-                    border: OutlineInputBorder(
+              title: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF667eea), Color(0xFF764ba2)],
+                      ),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    prefixIcon: const Icon(Icons.title),
+                    child: const Icon(Icons.folder, color: Colors.white, size: 24),
                   ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: descriptionController,
-                  maxLines: 3,
-                  decoration: InputDecoration(
-                    labelText: 'Description',
-                    hintText: 'Enter project description',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                  const SizedBox(width: 12),
+                  const Text(
+                    'Create New Project',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
                     ),
-                    prefixIcon: const Icon(Icons.description),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Row(
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: classController,
-                        decoration: InputDecoration(
-                          labelText: 'Class',
-                          hintText: 'e.g., Class 10',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          prefixIcon: const Icon(Icons.class_),
+                    TextField(
+                      controller: titleController,
+                      decoration: InputDecoration(
+                        labelText: 'Project Title',
+                        hintText: 'Enter project title',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
                         ),
+                        prefixIcon: const Icon(Icons.title),
                       ),
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: TextField(
-                        controller: sectionController,
-                        decoration: InputDecoration(
-                          labelText: 'Section',
-                          hintText: 'e.g., A, B, C',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          prefixIcon: const Icon(Icons.group),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: descriptionController,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        labelText: 'Description',
+                        hintText: 'Enter project description',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
                         ),
+                        prefixIcon: const Icon(Icons.description),
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: submissionDateController,
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: _createProjectSelectedClass,
+                            decoration: InputDecoration(
+                              labelText: 'Class',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              prefixIcon: const Icon(Icons.class_),
+                            ),
+                            hint: const Text('Select class'),
+                            items: _kCreateProjectClassOptions
+                                .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                                .toList(),
+                            onChanged: (v) {
+                              setState(() => _createProjectSelectedClass = v);
+                              classController.text = v ?? '';
+                              lookupClass();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: TextField(
+                            controller: sectionController,
+                            textCapitalization: TextCapitalization.none,
+                            inputFormatters: [FirstLetterUpperCaseFormatter()],
+                            decoration: InputDecoration(
+                              labelText: 'Section',
+                              hintText: 'e.g., A, B, C',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              prefixIcon: const Icon(Icons.group),
+                            ),
+                            onChanged: (_) { setState(() {}); lookupClass(); },
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_projectClassLookupMessage != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _projectClassLookupMessage!.startsWith('✓') ? const Color(0xFFE8F5E9) : Colors.orange.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(_projectClassLookupMessage!.startsWith('✓') ? Icons.check_circle : Icons.info_outline, size: 18, color: _projectClassLookupMessage!.startsWith('✓') ? Colors.green.shade700 : Colors.orange.shade700),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(_projectClassLookupMessage!, style: TextStyle(fontSize: 12, color: _projectClassLookupMessage!.startsWith('✓') ? Colors.green.shade800 : Colors.orange.shade800))),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: submissionDateController,
                   decoration: InputDecoration(
                     labelText: 'Submission Date',
                     hintText: 'Select submission date',
@@ -1059,103 +1165,106 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () async {
-                if (titleController.text.isNotEmpty) {
-                  try {
-                    // Get or create class first
-                    int? classId;
-                    if (classController.text.isNotEmpty && sectionController.text.isNotEmpty) {
-                      try {
-                        // Try to find existing class
-                        final classResponse = await api.ApiService.authenticatedRequest(
-                          'teacher/classes/?name=${classController.text}&section=${sectionController.text}',
-                          method: 'GET',
+              onPressed: _createProjectLoading
+                  ? null
+                  : () async {
+                      if (titleController.text.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Please enter a project title'),
+                            backgroundColor: Colors.orange,
+                          ),
                         );
-                        
-                        if (classResponse.statusCode == 200) {
-                          final classList = json.decode(classResponse.body);
-                          if (classList is List && classList.isNotEmpty) {
-                            classId = classList[0]['id'];
+                        return;
+                      }
+                      setState(() => _createProjectLoading = true);
+                      try {
+                        int? classId;
+                        final String className = classController.text.trim();
+                        final String sectionName = sectionController.text.trim();
+                        if (className.isNotEmpty && sectionName.isNotEmpty) {
+                          try {
+                            final classResponse = await api.ApiService.authenticatedRequest(
+                              'teacher/classes/?name=${Uri.encodeComponent(className)}&section=${Uri.encodeComponent(sectionName)}',
+                              method: 'GET',
+                            );
+                            if (classResponse.statusCode == 200) {
+                              final classList = json.decode(classResponse.body);
+                              if (classList is List && classList.isNotEmpty) {
+                                classId = classList[0]['id'];
+                              }
+                            }
+                          } catch (e) {
+                            debugPrint('Error finding class: $e');
+                          }
+                        }
+
+                        final Map<String, dynamic> projectData = {
+                          'title': titleController.text,
+                          'description': descriptionController.text,
+                          'subject': className.isNotEmpty ? '$className $sectionName'.trim() : 'General',
+                          'due_date': submissionDateController.text.isNotEmpty
+                              ? '${submissionDateController.text}T23:59:59Z'
+                              : DateTime.now().add(const Duration(days: 7)).toIso8601String(),
+                          'target_class': className,
+                          'target_section': sectionName,
+                        };
+                        if (classId != null) projectData['class_id'] = classId;
+
+                        final response = await api.ApiService.authenticatedRequest(
+                          'teacher/projects/',
+                          method: 'POST',
+                          body: projectData,
+                        );
+
+                        if (response.statusCode == 201 || response.statusCode == 200) {
+                          if (context.mounted) {
+                            final title = titleController.text;
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _createProjectLoading = false;
+                              _dashboardData = fetchDashboardData();
+                            });
+                            if (context.mounted) {
+                              showDialog(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('Success'),
+                                  content: Text('Project "$title" created successfully!'),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx),
+                                      child: const Text('OK'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+                          }
+                        } else {
+                          if (context.mounted) {
+                            setState(() => _createProjectLoading = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Failed to create project: ${response.body}'),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
                           }
                         }
                       } catch (e) {
-                        debugPrint('Error finding class: $e');
+                        debugPrint('Exception creating project: $e');
+                        if (context.mounted) {
+                          setState(() => _createProjectLoading = false);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Error creating project: $e'),
+                              backgroundColor: Colors.red,
+                            ),
+                          );
+                        }
                       }
-                    }
-
-                    // Prepare project data matching backend expectations
-                    final Map<String, dynamic> projectData = {
-                      'title': titleController.text,
-                      'description': descriptionController.text,
-                      'subject': classController.text.isNotEmpty 
-                          ? '${classController.text} ${sectionController.text}'.trim() 
-                          : 'General',
-                      'due_date': submissionDateController.text.isNotEmpty 
-                          ? '${submissionDateController.text}T23:59:59Z'
-                          : DateTime.now().add(const Duration(days: 7)).toIso8601String(),
-                    };
-
-                    // Add class_obj if we found one
-                    if (classId != null) {
-                      projectData['class_obj'] = classId;
-                    }
-
-                    debugPrint('Creating project with data: $projectData');
-
-                    // Make API call to create project
-                    final response = await api.ApiService.authenticatedRequest(
-                      'teacher/projects/',
-                      method: 'POST',
-                      body: projectData,
-                    );
-
-                    debugPrint('Project creation response: ${response.statusCode} - ${response.body}');
-
-                    if (response.statusCode == 201 || response.statusCode == 200) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Project "${titleController.text}" created successfully!'),
-                            backgroundColor: Colors.green,
-                          ),
-                        );
-                        Navigator.of(context).pop();
-                        // Refresh dashboard data
-                        setState(() {
-                          _dashboardData = fetchDashboardData();
-                        });
-                      }
-                    } else {
-                      if (context.mounted) {
-                        final errorBody = response.body;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('Failed to create project: $errorBody'),
-                            backgroundColor: Colors.red,
-                          ),
-                        );
-                      }
-                    }
-                  } catch (e) {
-                    debugPrint('Exception creating project: $e');
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Error creating project: $e'),
-                          backgroundColor: Colors.red,
-                        ),
-                      );
-                    }
-                  }
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Please enter a project title'),
-                      backgroundColor: Colors.orange,
-                    ),
-                  );
-                }
-              },
+                    },
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF667eea),
                 foregroundColor: Colors.white,
@@ -1163,9 +1272,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              child: const Text('Create'),
+              child: _createProjectLoading
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('Create'),
             ),
           ],
+        );
+          },
         );
       },
     );
@@ -1258,6 +1375,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     Expanded(
                       child: TextField(
                         controller: sectionController,
+                        textCapitalization: TextCapitalization.none,
+                        inputFormatters: [FirstLetterUpperCaseFormatter()],
                         decoration: InputDecoration(
                           labelText: 'Section',
                           hintText: 'e.g., A, B, C',
@@ -1266,6 +1385,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                           prefixIcon: const Icon(Icons.group),
                         ),
+                        onChanged: (_) => setState(() {}),
                       ),
                     ),
                   ],
@@ -1418,47 +1538,104 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
 
-  void _showAttendanceModal(DateTime date) {
-    final data = _generateAttendanceData(date);
+  Future<void> _showAttendanceModal(DateTime date) async {
     final dateString = DateFormat('EEEE, MMMM d, yyyy').format(date);
+    final dateKey = DateFormat('yyyy-MM-dd').format(date);
+    final hasAttendance = _isClassTeacher && _attendanceCalendarDates.contains(dateKey);
 
+    if (!_isClassTeacher) {
+      showDialog(
+        context: context,
+        builder: (BuildContext dialogContext) => AlertDialog(
+          title: const Text('Attendance details'),
+          content: const Text(
+            'Only class teachers can view attendance details here. '
+            'You are not assigned as class teacher.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    if (!hasAttendance) {
+      showDialog(
+        context: context,
+        builder: (BuildContext dialogContext) => AlertDialog(
+          title: Text(DateFormat('MMM d, yyyy').format(date)),
+          content: const Text(
+            'No attendance recorded for your class on this date.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    // Fetch real attendance summary for class teacher's class on this date
+    final summary = await api.ApiService.fetchAttendanceSummary(dateKey);
+    final present = (summary['present'] is int) ? summary['present'] as int : (int.tryParse(summary['present']?.toString() ?? '0') ?? 0);
+    final absent = (summary['absent'] is int) ? summary['absent'] as int : (int.tryParse(summary['absent']?.toString() ?? '0') ?? 0);
+    final late = (summary['late'] is int) ? summary['late'] as int : (int.tryParse(summary['late']?.toString() ?? '0') ?? 0);
+    final total = (summary['total'] is int) ? summary['total'] as int : (int.tryParse(summary['total']?.toString() ?? '0') ?? 0);
+    final rate = (summary['attendance_rate'] is num) ? (summary['attendance_rate'] as num).round() : (int.tryParse(summary['attendance_rate']?.toString() ?? '0') ?? 0);
+
+    final data = {
+      'present': present,
+      'absent': absent,
+      'late': late,
+      'total': total,
+      'attendanceRate': rate,
+      'classes': <Map<String, dynamic>>[],
+    };
+    final attendanceRate = rate;
+    final classesList = (data['classes'] is List)
+        ? List<Map<String, dynamic>>.from(
+            (data['classes'] as List).map((e) => e is Map ? Map<String, dynamic>.from(e as Map) : <String, dynamic>{}),
+          )
+        : <Map<String, dynamic>>[];
+
+    if (!mounted) return;
     showDialog(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          contentPadding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          content: Container(
-            width: MediaQuery.of(context).size.width > 600
-                ? 800
-                : MediaQuery.of(context).size.width * 0.9,
-            constraints: BoxConstraints(
-              maxWidth: 800,
-              maxHeight: max(50.0, MediaQuery.of(context).size.height * 0.85),
-            ),
+      builder: (BuildContext dialogContext) {
+        final screenH = MediaQuery.of(dialogContext).size.height;
+        final dialogH = (screenH * 0.82).clamp(400.0, 560.0);
+        const dialogW = 420.0;
+        return Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          child: SizedBox(
+            width: dialogW,
+            height: dialogH,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(20).copyWith(left: 30),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       colors: [Color(0xFF667eea), Color(0xFF764ba2)],
                     ),
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(15),
-                    ),
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
+                      const Icon(Icons.calendar_today_rounded, color: Colors.white, size: 22),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Attendance Details - $dateString',
+                          dateString,
                           style: const TextStyle(
-                            fontSize: 18,
+                            fontSize: 16,
                             fontWeight: FontWeight.w600,
                             color: Colors.white,
                           ),
@@ -1466,45 +1643,87 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, color: Colors.white),
-                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close_rounded, color: Colors.white),
+                        onPressed: () => Navigator.of(dialogContext).pop(),
                       ),
                     ],
                   ),
                 ),
                 Expanded(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(25),
+                    padding: const EdgeInsets.all(20),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (_classTeacherClass != null && _classTeacherSection != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'Attendance recorded for $_classTeacherClass - $_classTeacherSection',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.grey.shade700,
+                              ),
+                            ),
+                          ),
+                        if (summary['marked_by_teacher_name'] != null &&
+                            summary['marked_by_teacher_name'].toString().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Row(
+                              children: [
+                                Icon(Icons.person_outline, size: 18, color: Colors.grey.shade700),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Marked by: ${summary['marked_by_teacher_name']}',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.grey.shade800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         _buildAttendanceSummaryGrid(data),
-                        const SizedBox(height: 25),
-                        _buildAttendanceRateCircle(
-                          data['attendanceRate'] as int,
-                        ),
-                        const SizedBox(height: 25),
+                        const SizedBox(height: 20),
+                        _buildAttendanceRateCircle(attendanceRate),
+                        const SizedBox(height: 20),
                         const Text(
-                          'Class-wise Breakdown',
+                          'Class-wise breakdown',
                           style: TextStyle(
-                            fontSize: 16,
+                            fontSize: 15,
                             fontWeight: FontWeight.w600,
                             color: Color(0xFF333333),
                           ),
                         ),
-                        const Divider(height: 20),
-                        ...((data['classes'] as List<Map<String, dynamic>>)
-                            .map((cls) => _buildClassAttendanceItem(cls))
-                            .toList()),
-                        const SizedBox(height: 20),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            TextButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              child: const Text('Close'),
+                        const SizedBox(height: 8),
+                        if (classesList.isEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade50,
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                          ],
+                            child: Column(
+                              children: [
+                                Icon(Icons.check_circle_rounded, size: 40, color: Colors.green.shade600),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Attendance was recorded for your class on this date.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          ...classesList.map((cls) => _buildClassAttendanceItem(cls)),
+                        const SizedBox(height: 16),
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          child: const Text('Close'),
                         ),
                       ],
                     ),
@@ -1666,6 +1885,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildClassAttendanceItem(Map<String, dynamic> cls) {
+    final name = cls['name']?.toString() ?? 'Class';
+    String subject = cls['subject']?.toString() ?? '—';
+    if (subject == '—' && cls['subjects'] is List) {
+      final subList = cls['subjects'] as List;
+      subject = subList.isEmpty ? '—' : subList.map((e) => e.toString()).join(', ');
+    }
+    final present = cls['present']?.toString() ?? '0';
+    final absent = cls['absent']?.toString() ?? '0';
+    final late = cls['late']?.toString() ?? '0';
+    final rate = cls['rate']?.toString() ?? '0';
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(15),
@@ -1680,11 +1909,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            cls['name'].toString(),
+            name,
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
           ),
           Text(
-            cls['subject'].toString(),
+            subject,
             style: const TextStyle(fontSize: 12, color: Color(0xFF666666)),
           ),
           const SizedBox(height: 12),
@@ -1692,26 +1921,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
             spacing: 20,
             runSpacing: 10,
             children: [
-              _buildStatDetail(
-                'Present',
-                cls['present'].toString(),
-                const Color(0xFF28a745),
-              ),
-              _buildStatDetail(
-                'Absent',
-                cls['absent'].toString(),
-                const Color(0xFFdc3545),
-              ),
-              _buildStatDetail(
-                'Late',
-                cls['late'].toString(),
-                const Color(0xFFffc107),
-              ),
-              _buildStatDetail(
-                'Rate',
-                '${cls['rate']}%',
-                const Color(0xFF667eea),
-              ),
+              _buildStatDetail('Present', present, const Color(0xFF28a745)),
+              _buildStatDetail('Absent', absent, const Color(0xFFdc3545)),
+              _buildStatDetail('Late', late, const Color(0xFFffc107)),
+              _buildStatDetail('Rate', '$rate%', const Color(0xFF667eea)),
             ],
           ),
         ],
@@ -1780,7 +1993,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final isDesktop = MediaQuery.of(context).size.width > 900;
     final isTablet = MediaQuery.of(context).size.width > 600;
     final statCardCount = isTablet ? 3 : 2;
-    final classesGridCount = isTablet ? 2 : 1;
     final horizontalPadding = isDesktop ? 20.0 : 10.0;
 
     return PopScope(
@@ -1816,81 +2028,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     List<Map<String, String>> stats;
                     try {
                       stats = [
-                        {
-                          'icon': '📝',
-                          'number': _safeNumber(dyn.pendingAssignments),
-                          'label': 'Add-Assignment',
-                        },
-                        {
-                          'icon': '✅',
-                          'number': _safeNumber(dyn.totalAttendanceRecords),
-                          'label': 'Attendance',
-                        },
-                        {
-                              'icon': '👨‍🎓',
-                              'number': _safeNumber(dyn.totalStudents),
-                              'label': 'Class-students',
-                        },
-                        {
-                              'icon': '🏫',
-                              'number': _safeNumber(dyn.totalClasses),
-                              'label': 'classes',
-                        },
-                        {
-                              'icon': '💬',
-                              'number': _safeNumber(dyn.totalCommunication),
-                              'label': 'communication',
-                        },
-                        {
-                              'icon': '📅',
-                              'number': _safeNumber(dyn.upcomingExams),
-                              'label': 'exam',
-                        },
-                        {
-                              'icon': '📊',
-                              'number': _safeNumber(dyn.totalGradesPending),
-                              'label': 'grades',
-                        },
-                        {
-                              'icon': '👤',
-                              'number': _safeNumber(dyn.profileCompleteness),
-                              'label': 'profile',
-                        },
-                        {
-                              'icon': '📈',
-                              'number': _safeNumber(dyn.totalResults),
-                              'label': 'results',
-                        },
-                        {
-                              'icon': '⏰',
-                              'number': _safeNumber(dyn.totalTimetableSlots),
-                              'label': 'time-table',
-                        },
-                        {
-                              'icon': '🔮',
-                              'number': _safeNumber(dyn.projectsCount),
-                              'label': 'projects',
-                        },
-                        {
-                              'icon': '📖',
-                              'number': _safeNumber(dyn.totalStudyMaterials),
-                              'label': 'study materials',
-                        },
-                        {
-                              'icon': '✅',
-                              'number': _safeNumber(dyn.tasksCount),
-                              'label': 'tasks',
-                        },
-                        {
-                              'icon': '📚',
-                              'number': _safeNumber(dyn.homeworkCount),
-                              'label': 'homework',
-                        },
-                        {
-                              'icon': '📑',
-                              'number': _safeNumber(dyn.curriculumCount),
-                              'label': 'curriculum',
-                        },
+                        {'icon': '👤', 'number': '', 'label': 'Profile'},
+                        {'icon': '✅', 'number': _safeNumber(dyn.totalAttendanceRecords), 'label': 'Attendance'},
+                        {'icon': '👨‍🎓', 'number': _safeNumber(dyn.totalStudents), 'label': 'Class-students'},
+                        {'icon': '💬', 'number': _safeNumber(dyn.totalCommunication), 'label': 'communication'},
+                        {'icon': '📅', 'number': _safeNumber(dyn.upcomingExams), 'label': 'exam'},
+                        {'icon': '📊', 'number': _safeNumber(dyn.totalGradesPending), 'label': 'grades'},
+                        {'icon': '📈', 'number': _safeNumber(dyn.totalResults), 'label': 'results'},
+                        {'icon': '⏰', 'number': _safeNumber(dyn.totalTimetableSlots), 'label': 'time-table'},
+                        {'icon': '🔮', 'number': _safeNumber(dyn.projectsCount), 'label': 'projects'},
+                        {'icon': '📖', 'number': _safeNumber(dyn.totalStudyMaterials), 'label': 'study materials'},
+                        {'icon': '✅', 'number': _safeNumber(dyn.tasksCount), 'label': 'tasks'},
+                        {'icon': '📚', 'number': _safeNumber(dyn.homeworkCount), 'label': 'homework'},
                       ];
                     } catch (e) {
                       stats = [];
@@ -1914,141 +2063,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 mainAxisSpacing: 20,
                                 childAspectRatio: 1.2,
                               ),
-                          itemCount:
-                              13, // FIX: Decreased to 13 after removing 'Grades' and merging 'Results & Grades'
+                          itemCount: 11,
                           itemBuilder: (context, index) {
-                            // Build stats defensively to avoid runtime null errors
                             List<Map<String, String>> stats;
                             try {
                               final dyn = data as dynamic;
-                              // Build stats with exact labels requested by the user
                               stats = [
-                                {
-                                  'icon': '📝',
-                                  'number': _safeNumber(dyn.pendingAssignments),
-                                  'label': 'Add-Assignment',
-                                },
-                                {
-                                  'icon': '✅',
-                                  'number': _safeNumber(
-                                    dyn.totalAttendanceRecords,
-                                  ),
-                                  'label': 'Attendance',
-                                },
-                                {
-                                  'icon': '👨‍🎓',
-                                  'number': _safeNumber(dyn.totalStudents),
-                                  'label': 'Class-students',
-                                },
-                                {
-                                  'icon': '🏫',
-                                  'number': _safeNumber(dyn.totalClasses),
-                                  'label': 'classes',
-                                },
-                                {
-                                  'icon': '💬',
-                                  'number': _safeNumber(dyn.totalCommunication),
-                                  'label': 'communication',
-                                },
-                                {
-                                  'icon': '📅',
-                                  'number': _safeNumber(dyn.upcomingExams),
-                                  'label': 'Exams',
-                                },
-                                {
-                                  'icon': '👤',
-                                  'number': _safeNumber(
-                                    dyn.profileCompleteness,
-                                  ),
-                                  'label': 'profile',
-                                },
-                                {
-                                  'icon': '📈',
-                                  'number': _safeNumber(dyn.totalResults),
-                                  'label': 'Results & Grades',
-                                },
-                                {
-                                  'icon': '📖',
-                                  'number': _safeNumber(
-                                    dyn.totalStudyMaterials,
-                                  ),
-                                  'label': 'study materials',
-                                },
-                                {
-                                  'icon': '⏰',
-                                  'number': _safeNumber(
-                                    dyn.totalTimetableSlots,
-                                  ),
-                                  'label': 'time-table',
-                                },
-                                {
-                                  'icon': '🔮',
-                                  'number': _safeNumber(dyn.projectsCount),
-                                  'label': 'projects',
-                                },
-                                {
-                                  'icon': '✅',
-                                  'number': _safeNumber(dyn.tasksCount),
-                                  'label': 'tasks',
-                                },
-                                {
-                                  'icon': '📚',
-                                  'number': _safeNumber(dyn.homeworkCount),
-                                  'label': 'homework',
-                                },
+                                {'icon': '👤', 'number': '', 'label': 'Profile'},
+                                {'icon': '✅', 'number': _safeNumber(dyn.totalAttendanceRecords), 'label': 'Attendance'},
+                                {'icon': '👨‍🎓', 'number': _safeNumber(dyn.totalStudents), 'label': 'Class-students'},
+                                {'icon': '💬', 'number': _safeNumber(dyn.totalCommunication), 'label': 'communication'},
+                                {'icon': '📅', 'number': _safeNumber(dyn.upcomingExams), 'label': 'Exams'},
+                                {'icon': '📈', 'number': _safeNumber(dyn.totalResults), 'label': 'Results & Grades'},
+                                {'icon': '📖', 'number': _safeNumber(dyn.totalStudyMaterials), 'label': 'study materials'},
+                                {'icon': '⏰', 'number': _safeNumber(dyn.totalTimetableSlots), 'label': 'time-table'},
+                                {'icon': '🔮', 'number': _safeNumber(dyn.projectsCount), 'label': 'projects'},
+                                {'icon': '✅', 'number': _safeNumber(dyn.tasksCount), 'label': 'tasks'},
+                                {'icon': '📚', 'number': _safeNumber(dyn.homeworkCount), 'label': 'homework'},
                               ];
                             } catch (e) {
-                              stats = List.generate(
-                                13,
-                                (i) => {
-                                  'icon': 'ℹ️',
-                                  'number': '0',
-                                  'label': 'N/A',
-                                },
-                              );
+                              stats = List.generate(11, (i) => {'icon': 'ℹ️', 'number': '0', 'label': 'N/A'});
                             }
-                            
-                            // Determine if this card should have a create button
                             final label = stats[index]['label']!;
-                            final bool shouldShowCreateButton = 
-                                label.toLowerCase() == 'projects' || 
-                                label.toLowerCase() == 'tasks';
-                            
-                            VoidCallback? createCallback;
-                            if (label.toLowerCase() == 'projects') {
-                              createCallback = _showCreateProjectDialog;
-                            } else if (label.toLowerCase() == 'tasks') {
-                              createCallback = _showCreateTaskDialog;
-                            }
-                            
+                            final isProfileCard = label.toLowerCase() == 'profile';
                             return _buildStatCard(
                               stats[index]['icon']!,
                               stats[index]['number']!,
                               stats[index]['label']!,
-                              onTap: () =>
-                                  _navigateToScreen(stats[index]['label']!),
-                              showCreateButton: shouldShowCreateButton,
-                              onCreateTap: createCallback,
+                              onTap: () => _navigateToScreen(stats[index]['label']!),
+                              showCreateButton: false,
+                              onCreateTap: null,
+                              showNumber: !isProfileCard,
                             );
                           },
                         ),
                         const SizedBox(height: 40),
 
-                        // Main Content Grid (2 Columns Desktop, 1 Column Mobile)
+                        // Sidebar only (My Classes section removed)
                         LayoutBuilder(
                           builder: (context, constraints) {
                             if (isDesktop) {
                               return Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
-                                    flex: 2,
-                                    child: _buildMainSection(
-                                      data,
-                                      classesGridCount,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 30),
+                                  const Spacer(),
                                   Expanded(
                                     flex: 1,
                                     child: _buildSidebarSection(),
@@ -2056,13 +2114,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ],
                               );
                             } else {
-                              return Column(
-                                children: [
-                                  _buildMainSection(data, classesGridCount),
-                                  const SizedBox(height: 30),
-                                  _buildSidebarSection(),
-                                ],
-                              );
+                              return _buildSidebarSection();
                             }
                           },
                         ),
@@ -2346,249 +2398,243 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildCalendarSection(BuildContext context) {
     final now = DateTime.now();
-    final daysInMonth = DateTime(
-      _currentDate.year,
-      _currentDate.month + 1,
-      0,
-    ).day;
+    final daysInMonth = DateTime(_currentDate.year, _currentDate.month + 1, 0).day;
     final firstDayOfMonth = DateTime(_currentDate.year, _currentDate.month, 1);
-    final weekdayOfFirstDay = (firstDayOfMonth.weekday % 7); // 0=Sun, 1=Mon...
+    final weekdayOfFirstDay = firstDayOfMonth.weekday % 7; // 0=Sun, 1=Mon...
+
+    const colorAttendanceRecorded = Color(0xFF28a745); // Green: attendance recorded for my class
+    const colorToday = Color(0xFF667eea);
 
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
           BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 20,
-            offset: Offset(0, 10),
+            color: Colors.black.withValues(alpha: 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header
+          // Header: title + month + nav
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Attendance Calendar',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF2D3142),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    DateFormat('MMMM yyyy').format(_currentDate),
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.grey.shade500,
-                    ),
-                  ),
-                ],
-              ),
               Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF4F7FE),
-                  borderRadius: BorderRadius.circular(12),
+                  color: colorToday.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                padding: const EdgeInsets.all(4),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _buildCalendarNavButton(
-                      Icons.chevron_left,
-                      () => setState(() {
-                        _currentDate = DateTime(
-                          _currentDate.year,
-                          _currentDate.month - 1,
-                        );
-                      }),
-                    ),
+                    Icon(Icons.calendar_month_rounded, size: 20, color: colorToday),
                     const SizedBox(width: 8),
-                    _buildCalendarNavButton(
-                      Icons.chevron_right,
-                      () => setState(() {
-                        _currentDate = DateTime(
-                          _currentDate.year,
-                          _currentDate.month + 1,
-                        );
-                      }),
+                    Text(
+                      DateFormat('MMMM yyyy').format(_currentDate),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF2D3142),
+                      ),
                     ),
                   ],
                 ),
+              ),
+              const Spacer(),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildCalendarNavButton(Icons.chevron_left, () {
+                    setState(() => _currentDate = DateTime(_currentDate.year, _currentDate.month - 1));
+                    _loadAttendanceCalendarDates();
+                  }),
+                  const SizedBox(width: 8),
+                  _buildCalendarNavButton(Icons.chevron_right, () {
+                    setState(() => _currentDate = DateTime(_currentDate.year, _currentDate.month + 1));
+                    _loadAttendanceCalendarDates();
+                  }),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          
-          // Current Date Indicator (Parent Style)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF667eea), Color(0xFF764ba2)],
-              ),
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                 BoxShadow(
-                  color: const Color(0xFF667eea).withOpacity(0.3),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.calendar_today,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      DateFormat('EEEE, d MMMM').format(now),
-                      style: const TextStyle(
-                         color: Colors.white,
-                         fontWeight: FontWeight.bold,
-                         fontSize: 16,
-                      ),
-                    ),
-                    const Text(
-                      'Today\'s Overview',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Weekdays
+          const SizedBox(height: 14),
+          // Weekday labels (short)
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-                .map((day) => Expanded(
+            children: ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+                .map((d) => Expanded(
                       child: Center(
                         child: Text(
-                          day,
+                          d,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade400,
+                            color: Colors.grey.shade500,
                           ),
                         ),
                       ),
                     ))
                 .toList(),
           ),
-          const SizedBox(height: 12),
-
-          // Calendar Grid
+          const SizedBox(height: 8),
+          // Calendar grid
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.0, 
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              childAspectRatio: 1.0,
             ),
             itemCount: daysInMonth + weekdayOfFirstDay,
             itemBuilder: (context, index) {
               if (index < weekdayOfFirstDay) return const SizedBox.shrink();
-              
               final day = index - weekdayOfFirstDay + 1;
-              final date = DateTime(
-                _currentDate.year,
-                _currentDate.month,
-                day,
-              );
-              
-              // Highlight today
-              final isToday = date.year == now.year &&
-                  date.month == now.month &&
-                  date.day == now.day;
+              final date = DateTime(_currentDate.year, _currentDate.month, day);
+              final isToday = date.year == now.year && date.month == now.month && date.day == now.day;
+              final isSelected = _selectedCalendarDate != null &&
+                  _selectedCalendarDate!.year == date.year &&
+                  _selectedCalendarDate!.month == date.month &&
+                  _selectedCalendarDate!.day == date.day;
 
-              // Mock attendance status for visual demonstration
-              // In real app, check 'date' against loaded attendance data
-              bool hasData = false;
-              Color? statusColor;
-              
-              // Simple mock using the date
-              if (date.isBefore(now) || isToday) {
-                 if (date.weekday != DateTime.sunday) {
-                   hasData = true;
-                   // Just purely mock logic for visual:
-                   if (day % 3 == 0) statusColor = const Color(0xFFffc107); // Late
-                   else if (day % 7 == 0) statusColor = const Color(0xFFdc3545); // Absent
-                   else statusColor = const Color(0xFF28a745); // Present
-                 }
-              }
+              final dateKey = DateFormat('yyyy-MM-dd').format(date);
+              final hasData = _isClassTeacher &&
+                  _attendanceCalendarDates.contains(dateKey);
 
-              return InkWell(
-                onTap: () {
-                   // Show attendance details
-                   _showAttendanceModal(date);
-                },
-                borderRadius: BorderRadius.circular(12),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  decoration: BoxDecoration(
-                    color: isToday 
-                        ? const Color(0xFF667eea) 
-                        : (hasData ? statusColor!.withOpacity(0.1) : Colors.white),
-                    borderRadius: BorderRadius.circular(12),
-                    border: isToday 
-                        ? null 
-                        : Border.all(
-                            color: hasData 
-                                ? statusColor! 
-                                : Colors.grey.shade100,
-                            width: hasData ? 1.5 : 1,
-                          ),
-                    boxShadow: isToday
-                        ? [
-                            BoxShadow(
-                              color: const Color(0xFF667eea).withOpacity(0.4),
-                              blurRadius: 8,
-                              offset: const Offset(0, 4),
-                            )
-                          ]
-                        : null,
-                  ),
-                  child: Center(
-                    child: Text(
-                      '$day',
-                      style: TextStyle(
-                        fontWeight: isToday ? FontWeight.bold : FontWeight.w500,
-                        color: isToday 
-                            ? Colors.white 
-                            : (hasData ? statusColor : Colors.grey.shade700),
-                        fontSize: 14,
+              return Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    setState(() => _selectedCalendarDate = date);
+                    _showAttendanceModal(date);
+                  },
+                  borderRadius: BorderRadius.circular(10),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    decoration: BoxDecoration(
+                      color: isToday
+                          ? colorToday
+                          : (isSelected
+                              ? colorToday.withValues(alpha: 0.15)
+                              : (hasData ? colorAttendanceRecorded.withValues(alpha: 0.2) : Colors.grey.shade50)),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: isSelected
+                            ? colorToday
+                            : (isToday ? colorToday : (hasData ? colorAttendanceRecorded : Colors.grey.shade200)),
+                        width: isSelected || isToday ? 2 : 1,
                       ),
                     ),
+                    child: Center(
+                      child: Text(
+                        '$day',
+                        style: TextStyle(
+                          fontWeight: isToday || isSelected ? FontWeight.bold : FontWeight.w500,
+                          fontSize: 14,
+                          color: isToday ? Colors.white : (hasData ? colorAttendanceRecorded : Colors.grey.shade700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 14),
+          // Day details strip: show selected date summary or hint
+          Builder(
+            builder: (context) {
+              if (!_isClassTeacher) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.info_outline_rounded, size: 20, color: Colors.grey.shade600),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Attendance calendar is for your assigned class. You are not assigned as class teacher.',
+                          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              if (_selectedCalendarDate == null) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.touch_app_rounded, size: 20, color: Colors.grey.shade600),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Tap a date to see attendance details',
+                        style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              final d = _selectedCalendarDate!;
+              final dateKey = DateFormat('yyyy-MM-dd').format(d);
+              final hasAttendance = _attendanceCalendarDates.contains(dateKey);
+              return InkWell(
+                onTap: () => _showAttendanceModal(d),
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: colorToday.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colorToday.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.event_rounded, color: colorToday, size: 22),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              DateFormat('EEEE, MMM d').format(d),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: Color(0xFF2D3142),
+                              ),
+                            ),
+                            Text(
+                              hasAttendance
+                                  ? 'Tap for full details'
+                                  : 'No attendance recorded for your class on this date.',
+                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, color: colorToday),
+                    ],
                   ),
                 ),
               );
@@ -2662,252 +2708,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildSidebarSection() {
     return Column(
-      children: [
-        // Logo - Fixed at top (same as management sidebar)
-        // Logo Container removed as per request
-        // Performance & Charts (Moved to Top)
-        Card(
-          elevation: 5,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(30),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '📈 Attendance Performance',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF667eea),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Time period toggle buttons
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildTimePeriodButton('Weekly', 'attendance'),
-                      const SizedBox(width: 8),
-                      _buildTimePeriodButton('Monthly', 'attendance'),
-                      const SizedBox(width: 8),
-                      _buildTimePeriodButton('Quarterly', 'attendance'),
-                      const SizedBox(width: 8),
-                      _buildTimePeriodButton('Yearly', 'attendance'),
-                    ],
-                  ),
-                ),
-                const Divider(height: 20),
-                // Average Stats - using dynamic data based on selected period
-                Builder(
-                  builder: (context) {
-                    final attendanceData = _getAttendanceData(
-                      _selectedAttendancePeriod,
-                    );
-                    return Column(
-                      children: [
-                        _buildPerformanceStat(
-                          attendanceData['attendance']!,
-                          'Average Attendance',
-                          const Color(0xFF667eea),
-                        ),
-                        const SizedBox(height: 15),
-                        _buildPerformanceStat(
-                          attendanceData['grade']!,
-                          'Average Grade',
-                          const Color(0xFF51cf66),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const Divider(height: 30),
-
-                // (Attendance chart removed as requested)
-
-                // Progress Overview Chart (Bar Chart - Fixed Visibility)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '📈 Class Progress Overview',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF667eea),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Time period toggle buttons
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildTimePeriodButton('Weekly', 'progress'),
-                      const SizedBox(width: 8),
-                      _buildTimePeriodButton('Monthly', 'progress'),
-                      const SizedBox(width: 8),
-                      _buildTimePeriodButton('Quarterly', 'progress'),
-                      const SizedBox(width: 8),
-                      _buildTimePeriodButton('Yearly', 'progress'),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(15),
-                  height: 280,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFf8f9fa),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: const Color(0xFF667eea),
-                      width: 2,
-                    ),
-                    boxShadow: [
-                      const BoxShadow(
-                        color: Color.fromRGBO(0, 0, 0, 0.1),
-                        blurRadius: 10,
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: CustomPaint(
-                          painter: BarChartPainter(
-                            _getProgressChartData(_selectedProgressPeriod),
-                          ),
-                          size: Size.infinite,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Center(
-                  child: Text(
-                    'Subject-wise Performance',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Color.fromARGB(255, 224, 19, 19),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 30),
-
-        // Upcoming Section
-        Card(
-          elevation: 5,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(30),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '📅 Upcoming',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF667eea),
-                  ),
-                ),
-                const Divider(height: 20),
-                _buildUpcomingItem(
-                  'Mathematics Test',
-                  'Class 10A • Tomorrow • 2 hours',
-                ),
-                _buildUpcomingItem(
-                  'Physics Assignment Due',
-                  'Class 11B • Feb 1st • Lab Report',
-                ),
-                _buildUpcomingItem(
-                  'Parent Meeting',
-                  'Class 10A • Feb 5th • 3:00 PM',
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 30),
-
-        // Quick Actions (Moved to Bottom)
-        Card(
-          elevation: 5,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(30),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '⚡ Quick Actions',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF333333),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                GridView.count(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 15,
-                  mainAxisSpacing: 15,
-                  childAspectRatio: 2.5,
-                  children: [
-                    _buildActionButton(
-                      '📝 Create Assignment',
-                      Icons.assignment_outlined,
-                    ),
-                    _buildActionButton(
-                      '📋 Schedule Exam',
-                      Icons.event_note_outlined,
-                    ),
-                    _buildActionButton(
-                      '📈 View Grades',
-                      Icons.leaderboard_outlined,
-                    ),
-                    _buildActionButton(
-                      '📊 View Results',
-                      Icons.bar_chart_outlined,
-                    ),
-                    _buildActionButton(
-                      '📅 My Timetable',
-                      Icons.calendar_today_outlined,
-                    ),
-                    _buildActionButton('👤 My Profile', Icons.person_outline),
-                    _buildActionButton(
-                      '💬 Communication',
-                      Icons.message_outlined,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
+      mainAxisSize: MainAxisSize.min,
+      children: const [],
     );
   }
 
@@ -2920,13 +2722,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       onPressed:
           onPressed ??
           () {
-            // Default navigation based on label
-            if (label.contains('Assignment')) {
+            if (label.contains('Profile')) {
               Navigator.push(
                 context,
-                MaterialPageRoute(
-                  builder: (context) => const AssignmentDashboardScreen(),
-                ),
+                MaterialPageRoute(builder: (context) => const TeacherProfilePage()),
               );
             } else if (label.contains('Exam')) {
               Navigator.push(
@@ -2955,13 +2754,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 MaterialPageRoute(
                   builder: (context) =>
                       const timetable.TeacherTimetableScreen(),
-                ),
-              );
-            } else if (label.contains('Profile')) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const TeacherProfilePage(),
                 ),
               );
             } else if (label.contains('Communication')) {
@@ -3132,7 +2924,12 @@ class _TeacherNotificationsPanelState extends State<_TeacherNotificationsPanel> 
     final data = await api.ApiService.getMyPushNotifications();
     if (mounted) {
       setState(() {
-        _notifications = data['notifications'] as List<Map<String, dynamic>>;
+        final raw = data['notifications'];
+        _notifications = raw is List
+            ? List<Map<String, dynamic>>.from(
+                raw.map((e) => e is Map ? Map<String, dynamic>.from(e as Map) : <String, dynamic>{}),
+              )
+            : [];
         _loading = false;
       });
     }
@@ -3355,12 +3152,13 @@ class StatDetailScreen extends StatelessWidget {
           title: Text('$title Details'),
           backgroundColor: const Color(0xFF667eea),
         ),
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                title,
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  title,
                 style: const TextStyle(
                   fontSize: 32,
                   fontWeight: FontWeight.bold,
@@ -3392,6 +3190,7 @@ class StatDetailScreen extends StatelessWidget {
                 child: const Text('Go Back'),
               ),
             ],
+            ),
           ),
         ),
       ),

@@ -310,8 +310,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         children: [
           if (isLargeScreen) const Sidebar(),
           Expanded(
-            child: Column(
-              children: [
+            child: SafeArea(
+              child: Column(
+                children: [
                 // Display the correct header based on the view state
                 if (!isLargeScreen)
                   MobileHeader(
@@ -335,6 +336,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ),
                 ),
               ],
+              ),
             ),
           ),
         ],

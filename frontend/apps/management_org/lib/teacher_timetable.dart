@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import 'package:intl/intl.dart';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
@@ -39,6 +40,13 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
   @override
   void initState() {
     super.initState();
+    _loadTimetable();
+  }
+
+  /// Load timetable after ensuring API is initialized (e.g. token from storage after re-login).
+  Future<void> _loadTimetable() async {
+    await ApiService().initialize();
+    if (!mounted) return;
     _fetchTimetable();
   }
 
@@ -57,15 +65,47 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
     }
   }
 
+  int? _entryDayOfWeek(Map<String, dynamic> entry) {
+    final v = entry['day_of_week'];
+    if (v == null) return null;
+    if (v is int) return v;
+    return int.tryParse(v.toString());
+  }
+
+  static String _dateKey(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  bool _isExceptionOnDate(Map<String, dynamic> entry, DateTime date) {
+    final list = entry['exception_dates'];
+    if (list == null || list is! List) return false;
+    final key = _dateKey(date);
+    for (final e in list) {
+      if (e?.toString() == key) return true;
+    }
+    return false;
+  }
+
   Future<void> _fetchTimetable() async {
+    final teacherId = widget.teacherId;
+    if (teacherId.trim().isEmpty) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _timetableEntries = [];
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Teacher not selected. Please open timetable from a teacher.')),
+        );
+      }
+      return;
+    }
     if (!_isLoading) {
       if (mounted) setState(() => _isLoading = true);
     }
-    
     try {
       final response = await ApiService().get(
         Endpoints.timetables,
-        queryParameters: {'teacher_id': widget.teacherId},
+        queryParameters: {'teacher_id': teacherId.trim()},
       );
 
       if (response.success && response.data != null) {
@@ -785,6 +825,12 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
     );
   }
 
+  static Color _defaultColorForEntryType(String entryType) {
+    if (entryType == 'break') return const Color(0xFFED8936);
+    if (entryType == 'lunch') return const Color(0xFF48BB78);
+    return const Color(0xFF667EEA);
+  }
+
   Map<String, dynamic>? _getEntryForDayAndTime(int dayIndex, String timeSlot) {
     for (var entry in _timetableEntries) {
       if (entry['day_of_week']?.toString() == dayIndex.toString()) {
@@ -799,15 +845,25 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
 
   Widget _buildTimetableCard(Map<String, dynamic> entry) {
     final entryType = entry['entry_type'] ?? 'class';
+    // Use entry's selected color for all types (break, lunch, class); fallback for break/lunch if not set
     Color color;
-    
-    // Set color based on entry type
-    if (entryType == 'break') {
-      color = const Color(0xFFED8936); // Orange
-    } else if (entryType == 'lunch') {
-      color = const Color(0xFF48BB78); // Green
+    final raw = entry['color']?.toString().trim();
+    if (raw != null && raw.isNotEmpty) {
+      final hex = raw.replaceFirst('#', '').replaceFirst('0x', '').replaceFirst('0X', '');
+      try {
+        if (hex.length >= 6) {
+          final value = hex.length >= 8
+              ? int.parse(hex.substring(0, 8), radix: 16)
+              : (0xFF000000 | int.parse(hex.substring(0, 6), radix: 16));
+          color = Color(value);
+        } else {
+          color = _defaultColorForEntryType(entryType);
+        }
+      } catch (_) {
+        color = _defaultColorForEntryType(entryType);
+      }
     } else {
-      color = Color(int.parse(entry['color']?.replaceAll('#', '0xFF') ?? '0xFF667EEA'));
+      color = _defaultColorForEntryType(entryType);
     }
     
     final entryId = entry['id'] as int;
@@ -901,9 +957,9 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
   Widget _buildDailyView() {
     final dayOfWeek = _selectedDate.weekday - 1; // 0 = Monday, 6 = Sunday
     
-    // Filter entries for the selected day
+    // Filter entries for the selected day (exclude dates cancelled via "this day only")
     final dayEntries = _timetableEntries.where((entry) {
-      return entry['day_of_week']?.toString() == dayOfWeek.toString();
+      return _entryDayOfWeek(entry) == dayOfWeek && !_isExceptionOnDate(entry, _selectedDate);
     }).toList();
 
     // Sort entries by start time
@@ -975,7 +1031,7 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
               const SizedBox(width: 24),
               // Card
               Expanded(
-                child: _buildTimetableCardDetailed(entry, color),
+                child: _buildTimetableCardDetailed(entry, color, forDate: _selectedDate),
               ),
             ],
           ),
@@ -1005,9 +1061,12 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
     return classObj.toString();
   }
 
-  void _showEntryDetails(Map<String, dynamic> entry) {
-    final color = Color(int.parse(entry['color'].replaceAll('#', '0xFF')));
-    
+  void _showEntryDetails(Map<String, dynamic> entry, {DateTime? forDate}) {
+    final color = Color(int.parse((entry['color'] ?? '#667EEA').toString().replaceAll('#', '0xFF')));
+    const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    final dayIndex = (entry['day_of_week'] is int ? entry['day_of_week'] as int : int.tryParse(entry['day_of_week']?.toString() ?? '0') ?? 0).clamp(0, 6);
+    final dayName = dayNames[dayIndex];
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -1024,10 +1083,7 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
               _buildDetailRow(Icons.location_on, 'Room: ${entry['room']}'),
               const SizedBox(height: 12),
             ],
-            // Show Day
-             _buildDetailRow(Icons.calendar_today, [
-                'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
-              ][entry['day_of_week'] ?? 0]),
+            _buildDetailRow(Icons.calendar_today, dayName),
           ],
         ),
         actions: [
@@ -1036,17 +1092,26 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
             child: const Text('Close'),
           ),
           if (widget.canEdit) ...[
+            if (forDate != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _addExceptionForDate(entry['id'] as int, forDate);
+                },
+                style: TextButton.styleFrom(foregroundColor: Colors.orange),
+                child: Text('Delete this day only (${forDate.day}/${forDate.month}/${forDate.year})'),
+              ),
             TextButton(
               onPressed: () {
-                Navigator.pop(context); // Close detail dialog
+                Navigator.pop(context);
                 _deleteEntry(entry['id']);
               },
               style: TextButton.styleFrom(foregroundColor: Colors.red),
-              child: const Text('Delete'),
+              child: Text(forDate != null ? 'Delete all $dayName' : 'Delete'),
             ),
             ElevatedButton(
               onPressed: () {
-                Navigator.pop(context); // Close detail dialog
+                Navigator.pop(context);
                 _showEditEntryDialog(entry);
               },
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF667EEA), foregroundColor: Colors.white),
@@ -1056,6 +1121,35 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
         ],
       ),
     );
+  }
+
+  Future<void> _addExceptionForDate(int timetableId, DateTime date) async {
+    final dateStr = _dateKey(date);
+    try {
+      final response = await ApiService().post(
+        '${Endpoints.timetables}add-exception/',
+        body: {'timetable_id': timetableId, 'date': dateStr},
+      );
+      if (response.success) {
+        _fetchTimetable();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('This occurrence is cancelled for the selected date.')),
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(response.error ?? 'Failed to cancel this occurrence')),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Add timetable exception error: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    }
   }
 
   Widget _buildDetailRow(IconData icon, String text) {
@@ -1068,7 +1162,7 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
     );
   }
 
-  Widget _buildTimetableCardDetailed(Map<String, dynamic> entry, Color color) {
+  Widget _buildTimetableCardDetailed(Map<String, dynamic> entry, Color color, {DateTime? forDate}) {
     final entryId = entry['id'] as int;
     final isSelected = _selectedEntryIds.contains(entryId);
     
@@ -1077,7 +1171,7 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
         if (_isSelectionMode) {
           _toggleEntrySelection(entryId);
         } else {
-          _showEntryDetails(entry);
+          _showEntryDetails(entry, forDate: forDate);
         }
       },
       child: Container(
@@ -1209,7 +1303,8 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
 
                 final date = DateTime(_currentMonth.year, _currentMonth.month, dayNumber);
                 final dayOfWeek = date.weekday - 1;
-                final dayEntries = _timetableEntries.where((e) => e['day_of_week'] == dayOfWeek).toList();
+                final dayEntries = _timetableEntries.where((e) =>
+                    _entryDayOfWeek(e) == dayOfWeek && !_isExceptionOnDate(e, date)).toList();
                 final isToday = date.day == DateTime.now().day && 
                                date.month == DateTime.now().month && 
                                date.year == DateTime.now().year;
@@ -1302,7 +1397,7 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
                     return GestureDetector(
                       onTap: () {
                         Navigator.pop(context);
-                        _showEntryDetails(entry);
+                        _showEntryDetails(entry, forDate: date);
                       },
                       child: Container(
                         padding: const EdgeInsets.all(12),
@@ -1386,10 +1481,11 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
   void _showAddEntryDialog() {
     showDialog(
       context: context,
-      builder: (context) => _TimetableEntryDialog(
+      useRootNavigator: true,
+      builder: (dialogContext) => _TimetableEntryDialog(
         teacherId: widget.teacherId,
         onSave: () {
-          Navigator.pop(context);
+          Navigator.of(dialogContext, rootNavigator: true).pop();
           _fetchTimetable();
         },
       ),
@@ -1399,15 +1495,16 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
   void _showEditEntryDialog(Map<String, dynamic> entry) {
     showDialog(
       context: context,
-      builder: (context) => _TimetableEntryDialog(
+      useRootNavigator: true,
+      builder: (dialogContext) => _TimetableEntryDialog(
         teacherId: widget.teacherId,
         entry: entry,
         onSave: () {
-          Navigator.pop(context);
+          Navigator.of(dialogContext, rootNavigator: true).pop();
           _fetchTimetable();
         },
         onDelete: () {
-          Navigator.pop(context);
+          Navigator.of(dialogContext, rootNavigator: true).pop();
           _deleteEntry(entry['id']);
         },
       ),
@@ -1574,26 +1671,33 @@ class _TimetableEntryDialogState extends State<_TimetableEntryDialog> {
     if (!_formKey.currentState!.validate()) return;
 
     int? classId;
+    final className = _selectedClassName?.trim();
+    final sectionText = _sectionController.text.trim();
     if (_entryType == 'class') {
-      // Find class ID matching name and section
-      final selectedClass = _allClasses.firstWhere(
-        (c) => c['name'] == _selectedClassName && 
-               c['section'].toString().toLowerCase() == _sectionController.text.toLowerCase(),
-        orElse: () => null,
-      );
-
-      if (selectedClass == null) {
+      if (className == null || className.isEmpty || sectionText.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Class "$_selectedClassName - ${_sectionController.text}" not found. Please contact admin to create it.'),
+          const SnackBar(
+            content: Text('Please select class and section'),
             backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
           ),
         );
         return;
       }
-      
-      classId = selectedClass['id'];
+      // Find class ID from fetched list if available (teacher/classes returns data for teacher user)
+      Map<String, dynamic>? selectedClass;
+      for (final c in _allClasses) {
+        final m = c is Map<String, dynamic> ? c : Map<String, dynamic>.from(c as Map);
+        final n = m['name']?.toString();
+        final s = m['section']?.toString().toLowerCase();
+        if (n == className && s == sectionText.toLowerCase()) {
+          selectedClass = m;
+          break;
+        }
+      }
+      if (selectedClass != null && selectedClass['id'] != null) {
+        classId = selectedClass['id'] is int ? selectedClass['id'] as int : int.tryParse(selectedClass['id'].toString());
+      }
+      // If classId still null, backend will resolve from class_name + section
     }
 
     if (_selectedDays.isEmpty) {
@@ -1613,12 +1717,15 @@ class _TimetableEntryDialogState extends State<_TimetableEntryDialog> {
       return;
     }
 
-    setState(() => _isLoadingClasses = true); 
+    setState(() => _isLoadingClasses = true);
+
+    String? errorMessage;
+    var successCount = 0;
+    final total = _selectedDays.length;
 
     try {
-      // Loop through each selected day and save
       for (final day in _selectedDays) {
-         final data = {
+        final data = {
           'teacher_id': widget.teacherId,
           'entry_type': _entryType,
           'day_of_week': day,
@@ -1626,34 +1733,84 @@ class _TimetableEntryDialogState extends State<_TimetableEntryDialog> {
           'end_time': '${_endTime.hour.toString().padLeft(2, '0')}:${_endTime.minute.toString().padLeft(2, '0')}:00',
           'color': '#${_selectedColor.value.toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}',
         };
-        
-        // Add class-specific fields only for 'class' type
+
         if (_entryType == 'class') {
-          data['class_id'] = classId!; // Safe because we validated above
+          if (classId != null) {
+            data['class_id'] = classId;
+          } else {
+            data['class_name'] = className ?? '';
+            data['section'] = sectionText;
+          }
           data['subject'] = _subjectController.text;
           data['room'] = _roomController.text;
         } else {
-          // For break/lunch, use entry_type as subject
           data['subject'] = _entryType == 'break' ? 'Break' : 'Lunch Break';
         }
 
+        final ApiResponse response = widget.entry != null
+            ? await ApiService().put('${Endpoints.timetables}${widget.entry!['id']}/', body: data)
+            : await ApiService().post(Endpoints.timetables, body: data);
 
-        if (widget.entry != null) {
-          // Update existing
-          await ApiService().put('${Endpoints.timetables}${widget.entry!['id']}/', body: data);
-        } else {
-          // Create new
-          await ApiService().post(Endpoints.timetables, body: data);
+        if (!mounted) return;
+        if (!response.success) {
+          errorMessage = response.error ?? 'Failed to save timetable entry.';
+          break;
         }
+        successCount++;
       }
-      
-      if (mounted) {
-        widget.onSave();
+
+      if (!mounted) return;
+      if (errorMessage != null) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Error'),
+            content: Text(errorMessage ?? 'Failed to save timetable entry.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+        return;
       }
+
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Success'),
+          content: Text(
+            total == 1
+                ? 'Timetable entry saved successfully.'
+                : 'Saved $successCount timetable entries successfully.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      widget.onSave();
+      // onSave() already closes the dialog and refetches; do not pop again or we leave the timetable page.
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error saving timetable: $e')),
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Error'),
+            content: Text('Error saving timetable: $e'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
         );
       }
     } finally {
@@ -1753,10 +1910,22 @@ class _TimetableEntryDialogState extends State<_TimetableEntryDialog> {
                 
                 // Conditional fields for 'class' type only
                 if (_entryType == 'class') ...[
+                  const Text('Class & section', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF666666))),
+                  const SizedBox(height: 8),
                   TextFormField(
                     controller: _subjectController,
                     decoration: _fieldDecoration('Subject *', hint: 'e.g. Mathematics'),
-                    textCapitalization: TextCapitalization.words,
+                    inputFormatters: [
+                      TextInputFormatter.withFunction((oldValue, newValue) {
+                        final t = newValue.text;
+                        if (t.isEmpty) return newValue;
+                        return TextEditingValue(
+                          text: t[0].toUpperCase() + t.substring(1),
+                          selection: newValue.selection,
+                          composing: newValue.composing,
+                        );
+                      }),
+                    ],
                     validator: (v) => v?.trim().isEmpty ?? true ? 'Please enter a subject' : null,
                   ),
                   const SizedBox(height: 20),
@@ -1792,11 +1961,9 @@ class _TimetableEntryDialogState extends State<_TimetableEntryDialog> {
                   
                   TextFormField(
                     controller: _sectionController,
+                    textCapitalization: TextCapitalization.none,
+                    inputFormatters: [FirstLetterUpperCaseFormatter()],
                     decoration: _fieldDecoration('Section *', hint: 'e.g. A, B'),
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
-                    ],
                     validator: (v) => v?.trim().isEmpty ?? true ? 'Required' : null,
                   ),
                   const SizedBox(height: 20),
@@ -1935,7 +2102,7 @@ class _TimetableEntryDialogState extends State<_TimetableEntryDialog> {
                       ),
                     if (widget.onDelete != null) const Spacer(),
                     TextButton(
-                      onPressed: () => Navigator.pop(context),
+                      onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
                       child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
                     ),
                     const SizedBox(width: 12),

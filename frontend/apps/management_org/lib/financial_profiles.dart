@@ -163,7 +163,7 @@ class _FinancialProfilesPageState extends State<FinancialProfilesPage> {
                           ),
                         ],
                     ),
-                    body: _buildBody(),
+                    body: SafeArea(child: _buildBody()),
                     floatingActionButton: _apiService.userRole != 'financial' ? FloatingActionButton(
                         onPressed: _showAddStaffDialog,
                         backgroundColor: const Color(0xFF667EEA),

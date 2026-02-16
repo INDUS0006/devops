@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:main_login/main.dart' as main_login;
 import 'services/api_service.dart';
 import 'package:intl/intl.dart';
 
@@ -221,51 +220,6 @@ class _ActivityScreenState extends State<ActivityScreen> {
     }
   }
 
-  int _calculateAvgAttendance() {
-    // Placeholder logic since we don't have per-activity attendance
-    if (_activities.isEmpty) return 0;
-    return 85; // Default average for display if data missing
-  }
-
-  void _handleAction(BuildContext context, String action) {
-    if (action == 'Logout') {
-      showDialog(
-        context: context,
-        builder: (BuildContext dialogContext) {
-          return AlertDialog(
-            title: const Text('Logout'),
-            content: const Text('Are you sure you want to logout?'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                  Navigator.pushAndRemoveUntil(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const main_login.LoginScreen(),
-                    ),
-                    (route) => false,
-                  );
-                },
-                child: const Text('Logout', style: TextStyle(color: Colors.red)),
-              ),
-            ],
-          );
-        },
-      );
-    } else if (action == 'Back to Dashboard') {
-      Navigator.pop(context);
-    } else {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('$action tapped!')));
-    }
-  }
-
   AppBar _buildAppBar(BuildContext context) {
     return AppBar(
       title: const Text(
@@ -276,12 +230,6 @@ class _ActivityScreenState extends State<ActivityScreen> {
         icon: const Icon(Icons.arrow_back, color: Colors.white),
         onPressed: () => Navigator.pop(context),
       ),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.logout),
-          onPressed: () => _handleAction(context, 'Logout'),
-        ),
-      ],
     );
   }
 
@@ -297,56 +245,36 @@ class _ActivityScreenState extends State<ActivityScreen> {
     if (_errorMessage.isNotEmpty && _activities.isEmpty && _events.isEmpty) {
       return Scaffold(
         appBar: _buildAppBar(context),
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(_errorMessage),
-              ElevatedButton(
-                onPressed: _fetchActivitiesAndEvents,
-                child: const Text('Retry'),
-              )
-            ],
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(_errorMessage),
+                ElevatedButton(
+                  onPressed: _fetchActivitiesAndEvents,
+                  child: const Text('Retry'),
+                )
+              ],
+            ),
           ),
         ),
       );
     }
 
-    // Since we don't have achievements/skills models yet, we show placeholders or 0
-    final achievementsCount = 0; 
-    final skillsCount = 0;
-    final avgAttendance = _calculateAvgAttendance();
-
+    // Stats from database only (activities and events)
     final List<Map<String, dynamic>> originalStats = [
       {
         'number': _activities.length.toString(),
         'label': 'Active Activities',
         'emoji': '✨',
-        'color': const Color(0xFF667EEA), 
+        'color': const Color(0xFF667EEA),
       },
       {
         'number': _events.length.toString(),
         'label': 'Upcoming Events',
         'emoji': '📅',
         'color': const Color(0xFFFF5722),
-      },
-      {
-        'number': achievementsCount.toString(),
-        'label': 'Achievements',
-        'emoji': '🏆',
-        'color': const Color(0xFF40C057),
-      },
-      {
-        'number': '$avgAttendance%',
-        'label': 'Avg. Attendance',
-        'emoji': '📈',
-        'color': const Color(0xFFFFC107), 
-      },
-      {
-        'number': skillsCount.toString(),
-        'label': 'Skills',
-        'emoji': '🧠',
-        'color': const Color(0xFF9C27B0),
       },
     ];
 
@@ -363,8 +291,9 @@ class _ActivityScreenState extends State<ActivityScreen> {
 
     return Scaffold(
       appBar: _buildAppBar(context),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
           16.0,
           16.0,
           16.0,
@@ -429,28 +358,8 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     children: _events.map((e) => _EventListTile(event: e)).toList(),
                   ),
             const SizedBox(height: 35),
-
-            // Achievements Section (Placeholder)
-            _SectionHeader(title: 'Achievements & Awards 🏆'),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.0),
-              child: Text("No achievements recorded yet.", style: TextStyle(color: Colors.grey)),
-            ),
-            const SizedBox(height: 35),
-
-            // Skills Section (Placeholder)
-            _SectionHeader(title: 'Skills Developed 🎨'),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.0),
-              child: Text("No skills recorded yet.", style: TextStyle(color: Colors.grey)),
-            ),
-            const SizedBox(height: 35),
-
-            // Quick Actions Section
-            _QuickActionsCard(
-              onAction: (action) => _handleAction(context, action),
-            ),
           ],
+        ),
         ),
       ),
     );
@@ -814,35 +723,6 @@ class SkillDetailScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(skill.name)),
       body: const Center(child: Text("Details comming soon")),
-    );
-  }
-}
-
-class _QuickActionsCard extends StatelessWidget {
-  final Function(String) onAction;
-  const _QuickActionsCard({required this.onAction});
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.arrow_back),
-              title: const Text('Back to Dashboard'),
-              onTap: () => onAction('Back to Dashboard'),
-            ),
-             ListTile(
-              leading: const Icon(Icons.logout, color: Colors.red),
-              title: const Text('Logout', style: TextStyle(color: Colors.red)),
-              onTap: () => onAction('Logout'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

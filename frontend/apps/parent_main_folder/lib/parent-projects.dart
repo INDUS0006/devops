@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'services/api_service.dart' as api;
 
@@ -247,19 +246,10 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 2. Horizontal Stats (Styled to match the image cards)
-                    _buildHorizontalStats(),
-                    const SizedBox(height: 20),
-
-                    // 3. Filters and Search
                     _buildFiltersAndSearch(),
                     const SizedBox(height: 15),
-
-                    // 4. Upcoming Projects
                     _buildUpcomingProjectsSection(),
                     const SizedBox(height: 20),
-
-                    // 5. Project List Header
                     Text(
                       "📝 All Projects (${filteredProjects.length})",
                       style: const TextStyle(
@@ -269,13 +259,7 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
                       ),
                     ),
                     const SizedBox(height: 10),
-
-                    // 6. Project List
                     _buildProjectList(),
-                    const SizedBox(height: 20),
-
-                    // 7. Statistics
-                    _buildStatisticsSection(),
                   ],
                 ),
               ),
@@ -283,109 +267,9 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
     );
   }
 
-  // --- WIDGET BUILDERS (UPDATED) ---
+  // --- WIDGET BUILDERS ---
 
-  // Horizontal Stats Card Container
-  Widget _buildHorizontalStats() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8.0),
-        child: Row(
-          children: [
-            // Styled for GPA/Class Rank look
-            _statCard(
-              Icons.book,
-              totalProjects,
-              'Total Projects',
-              const Color(0xFF7246D9),
-            ), // Purple
-            _statCard(
-              Icons.schedule,
-              ongoingProjects,
-              'Ongoing',
-              Colors.orange,
-            ), // Orange
-            _statCard(
-              Icons.check_circle_outline,
-              completedProjects,
-              'Completed',
-              Colors.green,
-            ), // Green check icon
-            _statCard(
-              Icons.calendar_today,
-              allUpcoming.length,
-              'Upcoming',
-              const Color(0xff764ba2),
-            ), // Custom color
-          ],
-        ),
-      ),
-    );
-  }
-
-  // Individual Stat Card (COMPACT STACKED STYLE - Matching Image 2)
-  Widget _statCard(IconData icon, int number, String label, Color accentColor) {
-    return Container(
-      width: 115,
-      height: 110, // Matching the requested rectangle look
-      margin: const EdgeInsets.only(right: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.06),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          // Top Bar
-          Container(
-            height: 4,
-            decoration: BoxDecoration(
-              color: accentColor,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(15),
-                topRight: Radius.circular(15),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, color: accentColor, size: 28),
-                const SizedBox(height: 6),
-                Text(
-                  number.toString(),
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xff333333),
-                  ),
-                ),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey.shade600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Filters and Search (Unchanged)
+  // Filters and Search
   Widget _buildFiltersAndSearch() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -546,33 +430,7 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
             if (project.grade != null) _detailItem('Class', project.grade!),
             const SizedBox(height: 15),
 
-            // 3. Progress Bar
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Progress',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                ),
-                Text(
-                  '${(project.progress * 100).toInt()}%',
-                  style: const TextStyle(fontSize: 14),
-                ),
-              ],
-            ),
-            const SizedBox(height: 5),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: project.progress,
-                backgroundColor: const Color(0xffe9ecef),
-                valueColor: const AlwaysStoppedAnimation(Color(0xff764ba2)),
-                minHeight: 8,
-              ),
-            ),
-            const SizedBox(height: 15),
-
-            // 4. Actions
+            // Actions
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -702,131 +560,7 @@ class _StudentProjectsPageState extends State<StudentProjectsPage> {
   }
 
   // Statistics Section (Unchanged)
-  Widget _buildStatisticsSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: const [
-            Icon(Icons.bar_chart, color: Color(0xff764ba2)),
-            SizedBox(width: 8),
-            Text(
-              "Project Statistics",
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-                color: Color(0xff333333),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(15),
-            boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8)],
-          ),
-          child: Column(
-            children: [
-              _statBar('Overall Completion Rate', completionRate),
-              _statBarWithValue(
-                'Average Grade (Completed)',
-                85,
-                'A-',
-              ), // Manually provided mock stat
-              _statBar('On-Time Submission Rate', 90),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // Progress Bar Stat (Unchanged)
-  Widget _statBar(String label, int percent) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Text(
-                "$percent%",
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: percent / 100,
-              backgroundColor: const Color(0xffe9ecef),
-              valueColor: const AlwaysStoppedAnimation(Color(0xff764ba2)),
-              minHeight: 8,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Progress Bar Stat with Custom Value (Unchanged)
-  Widget _statBarWithValue(String label, int percent, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: percent / 100,
-              backgroundColor: const Color(0xffe9ecef),
-              valueColor: const AlwaysStoppedAnimation(Color(0xff764ba2)),
-              minHeight: 8,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Utility Functions (Unchanged)
+  // Utility Functions
   void _showSnackbar(String message) {
     // Check if context is available before showing Snackbar
     if (mounted) {

@@ -100,7 +100,7 @@ class StudentData {
 
   StudentData.fromJson(Map<String, dynamic> studentJson, Map<String, dynamic> detailedJson)
       : name = _getFullName(studentJson),
-        dbId = studentJson['id'] as int?,
+        dbId = _safeInt(studentJson['id']),
         studentId = _safeString(studentJson['student_id']),
         grade = _safeString(studentJson['class_name'] ?? detailedJson['applying_class']),
         section = _safeString(studentJson['section']),
@@ -157,6 +157,18 @@ class StudentData {
     if (value == null) return '';
     if (value is String) return value;
     return value.toString();
+  }
+
+  /// Parse id to int?; API may return int, numeric string, or non-numeric (e.g. email) - avoid type error.
+  static int? _safeInt(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is String) {
+      final n = int.tryParse(value);
+      return n;
+    }
+    if (value is num) return value.toInt();
+    return null;
   }
 
   static String _getFullName(Map<String, dynamic> studentJson) {
@@ -745,9 +757,10 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
           backgroundColor: primaryColor,
           elevation: 0,
         ),
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Icon(Icons.error_outline, size: 64, color: Colors.red),
               const SizedBox(height: 16),
@@ -761,6 +774,7 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
                 child: const Text('Retry'),
               ),
             ],
+            ),
           ),
         ),
       );
@@ -817,9 +831,10 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 1. Page Header (Now uses external helper)
@@ -895,6 +910,7 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -1239,17 +1255,16 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
                               ),
                             );
                             
-                            // Wait for 2 seconds then logout and redirect
+                            // Capture root navigator before delay (context invalid after async gap)
+                            final rootNav = Navigator.of(this.context, rootNavigator: true);
                             Future.delayed(const Duration(seconds: 2), () async {
                               await AuthService().logout();
-                              if (mounted) {
-                                Navigator.of(this.context, rootNavigator: true).pushAndRemoveUntil(
-                                  MaterialPageRoute(
-                                    builder: (_) => const main_login.LoginScreen(),
-                                  ),
-                                  (_) => false,
-                                );
-                              }
+                              rootNav.pushAndRemoveUntil(
+                                MaterialPageRoute(
+                                  builder: (_) => const main_login.LoginScreen(),
+                                ),
+                                (_) => false,
+                              );
                             });
                           }
                         } else {

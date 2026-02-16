@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:math';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:file_picker/file_picker.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 
 /// A utility to create a MaterialColor from a single color (used for theme).
 MaterialColor createMaterialColor(Color color) {
@@ -66,8 +67,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Mock data
   List<MaterialItem> _materials = [];
   bool isLoading = false;
-  String debugMsg = '';
-  
+
   @override
   void initState() {
     super.initState();
@@ -119,15 +119,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
               fileName: json['file']?.split('/').last ?? 'file',
             );
           }).toList();
-          debugMsg = 'Loaded ${_materials.length} items.';
         });
       } else {
          debugPrint('Fetch failed: ${response.statusCode}');
-         setState(() => debugMsg = 'Fetch failed: ${response.statusCode} ${response.body}');
+         setState(() {});
       }
     } catch (e) {
       debugPrint('Error fetching materials: $e');
-      setState(() => debugMsg = 'Error: $e');
+      setState(() {});
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
@@ -176,17 +175,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return list;
   }
 
-  // pick files using file_picker
+  static const double _maxPdfSizeMB = 40.0;
+
+  // pick files using file_picker — PDF only, max 40 MB
   Future<void> pickFiles() async {
     try {
-      debugPrint('Picking file...');
+      debugPrint('Picking PDF file...');
       final result = await FilePicker.platform.pickFiles(
-        type: FileType.any, // Using any temporarily to debug if extension filter is the issue
-        allowMultiple: false, 
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+        allowMultiple: false,
       );
 
-      if (result != null) {
-        debugPrint('File picked: ${result.files.single.name}');
+      if (result != null && result.files.isNotEmpty) {
+        final picked = result.files.single;
+        final sizeBytes = picked.size ?? 0;
+        final sizeMB = sizeBytes / (1024 * 1024);
+        if (sizeMB > _maxPdfSizeMB) {
+          _showSnack('PDF must be 40 MB or smaller. This file is ${sizeMB.toStringAsFixed(1)} MB.');
+          return;
+        }
+        if (!picked.name.toLowerCase().endsWith('.pdf')) {
+          _showSnack('Only PDF files are allowed.');
+          return;
+        }
+        debugPrint('File picked: ${picked.name} (${sizeMB.toStringAsFixed(1)} MB)');
         setState(() {
           pickedFiles = result.files;
         });
@@ -195,7 +208,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     } catch (e) {
       debugPrint('Error picking file: $e');
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error picking file: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error picking file: $e')));
     }
   }
 
@@ -245,7 +258,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return null;
     }
     if (pickedFiles.isEmpty) {
-      _showSnack('Please select a file to upload.');
+      _showSnack('Please select a PDF file to upload.');
+      return null;
+    }
+    final pickedFile = pickedFiles.first;
+    final sizeBytes = pickedFile.size ?? 0;
+    final sizeMB = sizeBytes / (1024 * 1024);
+    if (sizeMB > _maxPdfSizeMB) {
+      _showSnack('PDF must be 40 MB or smaller. This file is ${sizeMB.toStringAsFixed(1)} MB.');
+      return null;
+    }
+    if (!pickedFile.name.toLowerCase().endsWith('.pdf')) {
+      _showSnack('Only PDF files are allowed for study materials.');
       return null;
     }
 
@@ -313,66 +337,115 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  void _deleteMaterial(int id) {
-    showDialog(
+  Future<void> _deleteMaterial(int id) async {
+    final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Material?'),
-        content: const Text('Are you sure you want to delete this material?'),
+        content: const Text('Are you sure you want to delete this material? This will remove it from the server.'),
         actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () {
-                // TODO: Call delete API
-                Navigator.of(context).pop();
-                setState(() {
-                  _materials.removeWhere((m) => m.id == id);
-                });
-                _showSnack('Material deleted (locally)');
-              },
-              child: const Text('Delete', style: TextStyle(color: Colors.red)),
-            ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
         ],
       ),
     );
+    if (confirm != true || !mounted) return;
+    try {
+      final token = await _getToken();
+      if (token == null) {
+        _showSnack('Authentication token not found.');
+        return;
+      }
+      final uri = Uri.parse('http://127.0.0.1:8000/api/teacher/study-materials/$id/');
+      final response = await http.delete(uri, headers: {'Authorization': 'Bearer $token'});
+      if (!mounted) return;
+      if (response.statusCode == 204 || response.statusCode == 200) {
+        setState(() => _materials.removeWhere((m) => m.id == id));
+        _showSnack('Material deleted.');
+      } else {
+        final msg = json.decode(response.body) is Map ? (json.decode(response.body) as Map)['detail']?.toString() : null;
+        _showSnack(msg ?? 'Failed to delete: ${response.statusCode}');
+      }
+    } catch (e) {
+      if (mounted) _showSnack('Error deleting: $e');
+    }
   }
 
-  void _editMaterial(int id) {
-    // Simple edit placeholder
+  Future<void> _editMaterial(int id) async {
     final item = _materials.firstWhere((m) => m.id == id, orElse: () => throw 'not found');
     final titleCtrl = TextEditingController(text: item.title);
     final descCtrl = TextEditingController(text: item.description);
-    
-    showDialog(
+    final subjectCtrl = TextEditingController(text: item.subject);
+    final typeCtrl = TextEditingController(text: item.type);
+
+    await showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Edit Material'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title'), textCapitalization: TextCapitalization.sentences),
-            TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description'), textCapitalization: TextCapitalization.sentences),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title'), textCapitalization: TextCapitalization.sentences),
+              const SizedBox(height: 12),
+              TextField(controller: subjectCtrl, decoration: const InputDecoration(labelText: 'Subject'), textCapitalization: TextCapitalization.words),
+              const SizedBox(height: 12),
+              TextField(controller: typeCtrl, decoration: const InputDecoration(labelText: 'Type'), textCapitalization: TextCapitalization.words),
+              const SizedBox(height: 12),
+              TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description'), textCapitalization: TextCapitalization.sentences, maxLines: 3),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           TextButton(
-            onPressed: () {
-              // TODO: Update API
+            onPressed: () async {
+              final title = titleCtrl.text.trim();
+              final description = descCtrl.text.trim();
+              final subject = subjectCtrl.text.trim();
+              final materialType = typeCtrl.text.trim();
+              if (title.isEmpty) {
+                _showSnack('Title is required.');
+                return;
+              }
               Navigator.pop(context);
-              setState(() {
-                final idx = _materials.indexWhere((m) => m.id == id);
-                if (idx != -1) {
-                  _materials[idx].title = titleCtrl.text.trim();
-                  _materials[idx].description = descCtrl.text.trim();
+              try {
+                final token = await _getToken();
+                if (token == null) {
+                  _showSnack('Authentication token not found.');
+                  return;
                 }
-              });
-              _showSnack('Updated (locally)');
-            }, 
-            child: const Text('Save')
+                final uri = Uri.parse('http://127.0.0.1:8000/api/teacher/study-materials/$id/');
+                final response = await http.patch(
+                  uri,
+                  headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+                  body: json.encode({
+                    'title': title,
+                    'description': description,
+                    'subject': subject.isEmpty ? null : subject,
+                    'material_type': materialType.isEmpty ? null : materialType,
+                  }),
+                );
+                if (!mounted) return;
+                if (response.statusCode == 200) {
+                  await _fetchMaterials();
+                  _showSnack('Material updated.');
+                } else {
+                  final body = json.decode(response.body);
+                  final msg = body is Map ? body['detail']?.toString() : null;
+                  _showSnack(msg ?? 'Failed to update: ${response.statusCode}');
+                }
+              } catch (e) {
+                if (mounted) _showSnack('Error updating: $e');
+              }
+            },
+            child: const Text('Save'),
           ),
         ],
       ),
@@ -458,7 +531,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               border: OutlineInputBorder(),
                               hintText: 'e.g. A',
                             ),
-                            textCapitalization: TextCapitalization.characters,
+                            textCapitalization: TextCapitalization.none,
+                            inputFormatters: [FirstLetterUpperCaseFormatter()],
                             validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
                           ),
                           isRequired: true,
@@ -668,24 +742,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                   const Spacer(),
-                  IconButton(
-                    onPressed: () {
-                      _fetchMaterials();
-                      _showSnack('Materials refreshed');
-                    },
-                    icon: const Icon(Icons.refresh, color: Colors.white),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Center(
-                      child: Icon(Icons.person, color: Colors.white, size: 24),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -729,14 +785,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               else
                 Expanded(
                   child: filteredAndSortedMaterials.isEmpty 
-                  ? Center(child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text('No study materials found.'),
-                        const SizedBox(height: 8),
-                        SelectableText('Debug: $debugMsg', style: const TextStyle(color: Colors.red, fontSize: 12)),
-                      ],
-                    ))
+                  ? const Center(child: Text('No study materials found.'))
                   : ListView.builder(
                     padding: const EdgeInsets.all(18),
                     itemCount: filteredAndSortedMaterials.length,
@@ -763,6 +812,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                              mainAxisSize: MainAxisSize.min,
                              children: [
                                IconButton(
+                                 icon: const Icon(Icons.edit, color: Color(0xFF667EEA)),
+                                 onPressed: () => _editMaterial(item.id),
+                               ),
+                               IconButton(
                                  icon: const Icon(Icons.download, color: Colors.blue),
                                  onPressed: () => _downloadMaterial(item),
                                ),
@@ -785,43 +838,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         onPressed: _showUploadDialog,
         icon: const Icon(Icons.add),
         label: const Text('New Material'),
-      ),
-    );
-  }
-
-  Widget _buildStatCard(String icon, String number, String label) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8)],
-        border: const Border(
-          top: BorderSide(color: Color(0xFF8E6BFF), width: 3.0),
-        ),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Text(icon, style: const TextStyle(fontSize: 28)),
-          const SizedBox(height: 8),
-          Text(
-            number,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF667EEA),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: Colors.black54),
-          ),
-        ],
       ),
     );
   }

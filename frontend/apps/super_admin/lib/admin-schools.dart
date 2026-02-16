@@ -319,7 +319,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
               if (isDesktop)
                 const UnifiedSidebar(initialActiveSection: 'schools'),
               Expanded(
-                child: Padding(
+                child: SafeArea(
+                  child: Padding(
                   padding: const EdgeInsets.all(15),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -378,6 +379,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       ),
                     ],
                   ),
+                ),
                 ),
               ),
             ],

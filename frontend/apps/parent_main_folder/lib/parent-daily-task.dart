@@ -1,7 +1,6 @@
 // Mobile Version of Daily Tasks Page
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'services/api_service.dart' as api;
 
@@ -70,21 +69,22 @@ class Task {
 }
 
 class DailyTasksPage extends StatefulWidget {
-  const DailyTasksPage({super.key});
+  /// When false, only the body is built (for embedding in tabs).
+  final bool showAppBar;
+
+  const DailyTasksPage({super.key, this.showAppBar = true});
 
   @override
   State<DailyTasksPage> createState() => _DailyTasksPageState();
 }
 
-class _DailyTasksPageState extends State<DailyTasksPage>
-    with SingleTickerProviderStateMixin {
+class _DailyTasksPageState extends State<DailyTasksPage> {
   List<Task> dailyTasks = [];
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
     _fetchTasks();
   }
 
@@ -108,7 +108,7 @@ class _DailyTasksPageState extends State<DailyTasksPage>
               id: json['id'],
               title: json['title'] ?? 'Untitled',
               description: json['description'] ?? '',
-              category: json['category'] ?? 'homework',
+              category: json['category'] ?? 'study',
               priority: json['priority'] ?? 'medium',
               status: 'pending', // Task model in backend doesn't track status per student yet, assuming pending
               dueDate: json['due_date'] ?? '',
@@ -128,28 +128,12 @@ class _DailyTasksPageState extends State<DailyTasksPage>
   }
 
   String currentFilter = 'all';
-  late TabController _tabController;
-
-
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
 
   // --- Task Management Methods ---
   void _completeTask(Task task) {
     setState(() {
       task.status = 'completed';
       _showSnack('Task "${task.title}" completed! Good job. 🎉');
-    });
-  }
-
-  void _deleteTask(Task task) {
-    setState(() {
-      dailyTasks.remove(task);
-      _showSnack('Task "${task.title}" deleted.');
     });
   }
 
@@ -256,10 +240,6 @@ class _DailyTasksPageState extends State<DailyTasksPage>
                     ),
                     initialValue: category,
                     items: const [
-                      DropdownMenuItem(
-                        value: 'homework',
-                        child: Text("📚 Homework"),
-                      ),
                       DropdownMenuItem(value: 'study', child: Text("📖 Study")),
                       DropdownMenuItem(
                         value: 'activity',
@@ -386,7 +366,7 @@ class _DailyTasksPageState extends State<DailyTasksPage>
     final subjectController = TextEditingController();
     final formKey = GlobalKey<FormState>();
 
-    String category = 'homework';
+    String category = 'study';
     String priority = 'medium';
     String dueDate = DateTime.now().toString().substring(0, 10);
 
@@ -395,38 +375,6 @@ class _DailyTasksPageState extends State<DailyTasksPage>
       builder: (BuildContext context) {
         return _buildTaskForm(
           null, // Indicates 'Add' mode
-          titleController,
-          descriptionController,
-          subjectController,
-          category,
-          priority,
-          dueDate,
-          formKey,
-          (newCategory) => category = newCategory,
-          (newPriority) => priority = newPriority,
-          (newDate) => dueDate = newDate,
-        );
-      },
-    );
-  }
-
-  // METHOD: Show Edit Task Dialog
-  void _showEditTaskDialog(Task task) {
-    final titleController = TextEditingController(text: task.title);
-    final descriptionController = TextEditingController(text: task.description);
-    final subjectController = TextEditingController(text: task.subject);
-    final formKey = GlobalKey<FormState>();
-
-    // These local variables will be updated by the form and passed to _editTask
-    String category = task.category;
-    String priority = task.priority;
-    String dueDate = task.dueDate;
-
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return _buildTaskForm(
-          task, // Pass the existing task to indicate 'Edit' mode
           titleController,
           descriptionController,
           subjectController,
@@ -507,54 +455,25 @@ class _DailyTasksPageState extends State<DailyTasksPage>
             ),
           ],
         ),
-        trailing: PopupMenuButton<String>(
-          onSelected: (String result) {
-            switch (result) {
-              case 'complete':
-                _completeTask(task);
-                break;
-              case 'edit':
-                _showEditTaskDialog(task);
-                break;
-              case 'delete':
-                _deleteTask(task);
-                break;
-            }
-          },
-          itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-            if (task.status != 'completed')
-              const PopupMenuItem<String>(
-                value: 'complete',
-                child: Row(
-                  children: [
-                    Icon(Icons.check_circle_outline, color: Colors.green),
-                    SizedBox(width: 8),
-                    Text('Mark Complete'),
-                  ],
-                ),
-              ),
-            const PopupMenuItem<String>(
-              value: 'edit',
-              child: Row(
-                children: [
-                  Icon(Icons.edit, color: Colors.blue),
-                  SizedBox(width: 8),
-                  Text('Edit Task'),
+        trailing: task.status != 'completed'
+            ? PopupMenuButton<String>(
+                onSelected: (String result) {
+                  if (result == 'complete') _completeTask(task);
+                },
+                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                  const PopupMenuItem<String>(
+                    value: 'complete',
+                    child: Row(
+                      children: [
+                        Icon(Icons.check_circle_outline, color: Colors.green),
+                        SizedBox(width: 8),
+                        Text('Mark Complete'),
+                      ],
+                    ),
+                  ),
                 ],
-              ),
-            ),
-            const PopupMenuItem<String>(
-              value: 'delete',
-              child: Row(
-                children: [
-                  Icon(Icons.delete_outline, color: Colors.red),
-                  SizedBox(width: 8),
-                  Text('Delete Task'),
-                ],
-              ),
-            ),
-          ],
-        ),
+              )
+            : null,
       ),
     );
   }
@@ -608,126 +527,7 @@ class _DailyTasksPageState extends State<DailyTasksPage>
     );
   }
 
-  // The original buildStatsView is kept for the Summary Tab
-  Widget _buildStatsView(int completed, int pending, int homework, int rate) {
-    final totalTasks = dailyTasks.length;
-    final overdueCount = dailyTasks.where((t) => t.status == 'overdue').length;
-    const studyHours = 4.5; // Mock data
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Include Task Categories in the Summary tab
-            _buildTaskCategoriesSection(),
-            const SizedBox(height: 8),
-            Card(
-              elevation: 3,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header with icon and title
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.indigo.shade100,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            Icons.assignment,
-                            color: Theme.of(context).primaryColor,
-                            size: 24,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        const Text(
-                          'Daily Summary',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.black87,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    // Summary details
-                    _buildSummaryRow(
-                      'Total Tasks:',
-                      totalTasks.toString(),
-                      Colors.black87,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildSummaryRow(
-                      'Completed:',
-                      completed.toString(),
-                      Colors.green,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildSummaryRow(
-                      'Pending:',
-                      pending.toString(),
-                      Colors.orange,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildSummaryRow(
-                      'Overdue:',
-                      overdueCount.toString(),
-                      Colors.red,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildSummaryRow(
-                      'Study Hours:',
-                      '$studyHours hrs',
-                      Colors.purple,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            // Quick Actions appear below the summary card
-            _buildQuickActionsSection(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // Helper to build each summary row
-  Widget _buildSummaryRow(String label, String value, Color valueColor) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: Colors.black54,
-          ),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            color: valueColor,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatCards(int completed, int pending, int homework, int rate) {
+  Widget _buildStatCards(int completed, int pending, int rate) {
     Widget statCard(String icon, String value, String label, Color valueColor) {
       return Container(
         width: 140.0,
@@ -808,153 +608,9 @@ class _DailyTasksPageState extends State<DailyTasksPage>
             const SizedBox(width: 8),
             statCard('⏳', pending.toString(), 'Pending Tasks', Colors.orange),
             const SizedBox(width: 8),
-            statCard(
-              '📚',
-              homework.toString(),
-              'Homework',
-              Theme.of(context).primaryColor,
-            ),
-            const SizedBox(width: 8),
             statCard('🎯', '$rate%', 'Completion Rate', Colors.purple),
           ],
         ),
-      ),
-    );
-  }
-
-  // --- Task Categories Section ---
-  Widget _buildTaskCategoriesSection() {
-    // compute counts
-    final homeworkCount = dailyTasks
-        .where((t) => t.category == 'homework')
-        .length;
-    final studyCount = dailyTasks.where((t) => t.category == 'study').length;
-    final activityCount = dailyTasks
-        .where((t) => t.category == 'activity')
-        .length;
-
-    Widget categoryRow(String title, int count) {
-      return Container(
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFECEFF6)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 6,
-              height: 36,
-              decoration: BoxDecoration(
-                color: Theme.of(context).primaryColor,
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Theme.of(context).primaryColor.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                count.toString(),
-                style: TextStyle(
-                  color: Theme.of(context).primaryColor,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Task Categories',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          categoryRow('Homework', homeworkCount),
-          categoryRow('Study', studyCount),
-          categoryRow('Activity', activityCount),
-        ],
-      ),
-    );
-  }
-
-  // --- Quick Actions Section ---
-  Widget _buildQuickActionsSection() {
-    final actions = [
-      {
-        'label': 'Add Homework',
-        'icon': Icons.book,
-        'onTap': () => _showAddTaskDialog(),
-      },
-      {
-        'label': 'Study Task',
-        'icon': Icons.menu_book,
-        'onTap': () => _showAddTaskDialog(),
-      },
-      {
-        'label': 'Add Reminder',
-        'icon': Icons.alarm,
-        'onTap': () => _showAddTaskDialog(),
-      },
-    ];
-
-    // Render actions as full-width stacked buttons (row-by-row)
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Quick Actions',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          ...actions.map((act) {
-            return Container(
-              width: double.infinity,
-              margin: const EdgeInsets.symmetric(vertical: 6.0),
-              child: ElevatedButton.icon(
-                onPressed: act['onTap'] as void Function()?,
-                icon: Icon(act['icon'] as IconData, color: Colors.white),
-                label: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14.0),
-                  child: Text(
-                    act['label'] as String,
-                    style: const TextStyle(fontSize: 16, color: Colors.white),
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Theme.of(context).primaryColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  elevation: 0,
-                ),
-              ),
-            );
-          }),
-        ],
       ),
     );
   }
@@ -967,7 +623,6 @@ class _DailyTasksPageState extends State<DailyTasksPage>
       if (currentFilter == 'pending') return task.status == 'pending';
       if (currentFilter == 'completed') return task.status == 'completed';
       if (currentFilter == 'overdue') return task.status == 'overdue';
-      if (currentFilter == 'homework') return task.category == 'homework';
       if (currentFilter == 'study') return task.category == 'study';
       return true;
     }).toList();
@@ -976,59 +631,23 @@ class _DailyTasksPageState extends State<DailyTasksPage>
         .where((t) => t.status == 'completed')
         .length;
     final pendingCount = dailyTasks.where((t) => t.status == 'pending').length;
-    final homeworkCount = dailyTasks
-        .where((t) => t.category == 'homework')
-        .length;
     final totalTasks = dailyTasks.length;
     final completionRate = totalTasks == 0
         ? 0
         : ((completedCount / totalTasks) * 100).round();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          "Daily Tasks",
-          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
-        ),
-        centerTitle: true,
-        backgroundColor: Theme.of(context).primaryColor,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white.withValues(alpha: 0.7),
-          indicatorColor: Colors.white,
-          tabs: const [
-            Tab(icon: Icon(Icons.list_alt), text: "Tasks"),
-            Tab(icon: Icon(Icons.bar_chart), text: "Summary"),
-          ],
-        ),
-      ),
-      // FloatingActionButton removed per user request
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-        children: [
-          // Display the optimized 2x2 grid of stat cards
-          _buildStatCards(
-            completedCount,
-            pendingCount,
-            homeworkCount,
-            completionRate,
-          ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                // --- Tab 1: Task List ---
-                // Use CustomScrollView so Filters, Task Categories and Quick Actions
-                // are part of the scrollable content alongside the task list.
-                CustomScrollView(
+    final body = _isLoading
+        ? const Center(child: CircularProgressIndicator())
+        : Column(
+            children: [
+              _buildStatCards(
+                completedCount,
+                pendingCount,
+                completionRate,
+              ),
+              Expanded(
+                child: CustomScrollView(
                   slivers: [
-                    // Filters first (now above categories)
                     SliverToBoxAdapter(
                       child: Padding(
                         padding: const EdgeInsets.all(8.0),
@@ -1040,14 +659,12 @@ class _DailyTasksPageState extends State<DailyTasksPage>
                               _filterButton('Pending', 'pending'),
                               _filterButton('Completed', 'completed'),
                               _filterButton('Overdue', 'overdue'),
-                              _filterButton('Homework', 'homework'),
                               _filterButton('Study', 'study'),
                             ],
                           ),
                         ),
                       ),
                     ),
-                    // (Task Categories and Quick Actions removed from Tasks tab)
                     if (filteredTasks.isEmpty)
                       SliverFillRemaining(
                         hasScrollBody: false,
@@ -1080,23 +697,29 @@ class _DailyTasksPageState extends State<DailyTasksPage>
                           childCount: filteredTasks.length,
                         ),
                       ),
-                    // Extra bottom padding so FAB doesn't overlap last item
                     const SliverToBoxAdapter(child: SizedBox(height: 80)),
                   ],
                 ),
+              ),
+            ],
+          );
 
-                // --- Tab 2: Summary Stats (Detailed List) ---
-                _buildStatsView(
-                  completedCount,
-                  pendingCount,
-                  homeworkCount,
-                  completionRate,
-                ),
-              ],
-            ),
-          ),
-        ],
+    if (!widget.showAppBar) return body;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          "Daily Tasks",
+          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+        ),
+        centerTitle: true,
+        backgroundColor: Theme.of(context).primaryColor,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Navigator.pop(context),
+        ),
       ),
+      body: body,
     );
   }
 }

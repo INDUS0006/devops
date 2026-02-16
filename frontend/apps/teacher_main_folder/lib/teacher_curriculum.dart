@@ -368,10 +368,11 @@ class _TeacherCurriculumPageState extends State<TeacherCurriculumPage> {
           ),
         ),
       ),
-      body: Column(
-        children: [
-          // _buildClassFilter(), // Removed as per request
-          _buildSearchBar(),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // _buildClassFilter(), // Removed as per request
+            _buildSearchBar(),
           if (_selectedFilter == 'Monthly')
             _buildCalendarView(),
           Expanded(
@@ -384,6 +385,7 @@ class _TeacherCurriculumPageState extends State<TeacherCurriculumPage> {
                         : _buildCurriculumList(),
           ),
         ],
+        ),
       ),
       // floatingActionButton removed as per request
 

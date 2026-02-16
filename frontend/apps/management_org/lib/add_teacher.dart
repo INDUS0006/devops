@@ -242,29 +242,11 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
         'experience': nullIfEmpty(_experienceController.text),
       };
       
-      // Add department - try to find matching ID by name from loaded departments
+      // Add department - always send the name so backend can find-or-create by name.
+      // Sending the ID would make the backend treat it as the string "12" and create a department named "12".
       final departmentName = _departmentController.text.trim();
       if (departmentName.isNotEmpty) {
-        // Try to find a matching department ID
-        final matchingDept = _departments.firstWhere(
-          (d) => d['name']?.toString().toLowerCase() == departmentName.toLowerCase(),
-          orElse: () => <String, dynamic>{},
-        );
-        
-        if (matchingDept.isNotEmpty && matchingDept['id'] != null) {
-          final matchingId = int.tryParse(matchingDept['id'].toString());
-          if (matchingId != null) {
-            teacherData['department'] = matchingId;
-          } else {
-             // If ID is not an int (e.g. from defaults), send the name
-            teacherData['department'] = departmentName;
-          }
-        } else {
-          // No matching department found, send the name string
-          // Note: Backend must handle string name if no ID is provided, 
-          // or create a new department.
-          teacherData['department'] = departmentName;
-        }
+        teacherData['department'] = departmentName;
       }
       
       // Add optional fields only if they have values
@@ -900,8 +882,8 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                                     Expanded(
                                                       child: TextFormField(
                                                         controller: _classTeacherSectionController,
-                                                        textCapitalization: TextCapitalization.characters,
-                                                        inputFormatters: [CapitalizeFirstLetterFormatter()],
+                                                        textCapitalization: TextCapitalization.none,
+                                                        inputFormatters: [FirstLetterUpperCaseFormatter()],
                                                         decoration: _inputDecoration(
                                                           hint: 'Section (optional, e.g. A)',
                                                           errorText: _formFieldErrors['class_teacher_section']?.isNotEmpty == true ? _formFieldErrors['class_teacher_section'] : null,

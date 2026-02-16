@@ -15,6 +15,7 @@ import 'dashboard.dart';
 import 'fees.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -96,6 +97,7 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
   List<Award> _awards = [];
   List<Award> _filteredAwards = [];
   bool _isLoading = false;
+  bool _isAddingAward = false;
   bool _isSearchingStudent = false;
   String _errorMessage = '';
   
@@ -339,7 +341,8 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
 
   Future<void> _addNewAward() async {
     if (_formKey.currentState!.validate() && _selectedDate != null && _selectedCategory != null && _selectedLevel != null) {
-      setState(() => _isLoading = true);
+      if (_isAddingAward) return;
+      setState(() => _isAddingAward = true);
       try {
         final apiService = ApiService();
         await apiService.initialize();
@@ -348,7 +351,7 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
           'title': _titleController.text,
           'category': _selectedCategory!,
           'recipient': _recipientController.text,
-          'student_ids': _studentIdController.text,
+          'student_ids': _studentIdController.text.trim().toUpperCase(),
           'date': DateFormat('yyyy-MM-dd').format(_selectedDate!),
           'description': _descController.text,
           'level': _selectedLevel!,
@@ -371,6 +374,7 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
              response = await apiService.post(Endpoints.awards, body: awardData);
         }
 
+        if (!mounted) return;
         if (response.success) {
           // Reset Form
           _titleController.clear();
@@ -381,40 +385,62 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
           _selectedDate = null;
           _selectedCategory = null;
           _selectedLevel = null;
-          if (mounted) {
-            setState(() {
-                _documentBytes = null;
-                _documentName = null;
-                _verifiedStudentNames = [];
-                // Reset filters to show the new data
-                _searchController.clear();
-                _filterCategory = "All Categories";
-                _filterLevel = "All Levels";
-            });
-          }
-          
+          setState(() {
+            _documentBytes = null;
+            _documentName = null;
+            _verifiedStudentNames = [];
+            _searchController.clear();
+            _filterCategory = "All Categories";
+            _filterLevel = "All Levels";
+          });
           await _loadAwards(); // Reload from server
-          
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Award added successfully!'), backgroundColor: Color(0xFF667eea)),
-            );
-          }
+          if (!mounted) return;
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Success'),
+              content: const Text('Award added successfully!'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          );
         } else {
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(response.error ?? 'Failed to add award'), backgroundColor: Colors.red),
-            );
-          }
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Failed'),
+              content: Text(response.error ?? 'Failed to add award'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          );
         }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Error'),
+              content: Text('Error: $e'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
           );
         }
       } finally {
-        if (mounted) setState(() => _isLoading = false);
+        if (mounted) setState(() => _isAddingAward = false);
       }
     } else if (_selectedDate == null) {
        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please select a date'), backgroundColor: Colors.red));
@@ -512,15 +538,55 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
     }
   }
 
+  /// Normalize URL to a path key for deduplication (same image as document_url and certificate).
+  String _urlPathKey(String url) {
+    try {
+      final uri = Uri.parse(url);
+      String path = uri.path;
+      if (path.isEmpty) return url;
+      // Strip Django get_available_name suffix (e.g. _ugy9CCm before .png) so same file dedupes
+      final suffixMatch = RegExp(r'_([a-zA-Z0-9]{6,})\.(png|jpg|jpeg|gif|webp)$', caseSensitive: false).firstMatch(path);
+      if (suffixMatch != null) {
+        path = path.substring(0, path.length - suffixMatch.group(0)!.length) + '.${suffixMatch.group(2)}';
+      }
+      return path;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  int _certificateCount(Award award) {
+    return _certificateUrlsForAward(award).length;
+  }
+
+  List<String> _certificateUrlsForAward(Award award) {
+    final List<String> urls = <String>[];
+    final Set<String> pathKeys = <String>{};
+    void addIfNew(String? u) {
+      if (u == null || u.trim().isEmpty) return;
+      final key = _urlPathKey(u);
+      if (pathKeys.contains(key)) return;
+      pathKeys.add(key);
+      urls.add(u);
+    }
+    if (award.certificateUrls.isNotEmpty) {
+      for (final u in award.certificateUrls) {
+        addIfNew(u);
+      }
+    }
+    if (urls.isEmpty && award.documentUrl != null) {
+      addIfNew(award.documentUrl);
+    } else if (award.documentUrl != null) {
+      addIfNew(award.documentUrl);
+    }
+    return urls.isEmpty ? List<String>.from(award.certificateUrls) : urls;
+  }
+
   void _showCertificateDialog({int? initialIndex, String? url, Uint8List? bytes, required String title}) {
-    // If initialIndex is provided, we use the paginated browser
     if (initialIndex != null) {
       final award = _filteredAwards[initialIndex];
-      List<String> urls = award.certificateUrls;
-      if (urls.isEmpty && award.documentUrl != null) {
-        urls = [award.documentUrl!];
-      }
-      
+      final urls = _certificateUrlsForAward(award);
+
       if (urls.isNotEmpty) {
         _showPaginatedCertificateBrowser(urls, award.title, award.recipient);
         return;
@@ -542,14 +608,8 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
           
           String fullUrl = urls[currentIndex];
           if (!fullUrl.startsWith('http')) {
-            String path = fullUrl;
-            if (!path.startsWith('/media/') && !path.startsWith('media/')) {
-              path = '/media/${path.startsWith('/') ? path.substring(1) : path}';
-            }
-            // Use window.location.origin in production, but here we can assume a base URL if needed
-            // Or just use the relative path if the browser handles it.
-            // For now, keeping the logic but more generic
-            if (!fullUrl.startsWith('/')) fullUrl = '/$fullUrl';
+            final path = fullUrl.startsWith('/') ? fullUrl : '/$fullUrl';
+            fullUrl = Endpoints.buildUrl(path.startsWith('/media') ? path : '/media$path');
           }
 
           return Dialog(
@@ -974,9 +1034,10 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
           Expanded(
             child: Container(
               color: const Color(0xFFF5F6FA),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // Header
@@ -1005,6 +1066,7 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
                     const SizedBox(height: 20),
                     _buildAwardsGrid(),
                   ],
+                ),
                 ),
               ),
             ),
@@ -1222,56 +1284,53 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 20),
-      child: Row(
-        children: [
-          Expanded(
-            child: _buildStatCard(
-              "Total Awards",
-              total.toString(),
-              "🏆",
-              const Color(0xFF667EEA),
-            ),
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: _buildStatCard(
-              "This Year",
-              thisYear.toString(),
-              "📅",
-              Colors.orange,
-            ),
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: _buildStatCard(
-              "Academic",
-              academic.toString(),
-              "🎓",
-              Colors.blue,
-            ),
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: _buildStatCard(
-              "Sports",
-              sports.toString(),
-              "⚽",
-              Colors.green,
-            ),
-          ),
-          if (_documentBytes != null) ...[
-            const SizedBox(width: 20),
-            Expanded(
-              child: _buildStatCard(
-                "Selected File",
-                _documentName ?? "Document",
-                "🖼️",
-                const Color(0xFF764BA2),
-                onView: () => _showCertificateDialog(bytes: _documentBytes, title: _titleController.text.isEmpty ? "Preview" : _titleController.text),
-              ),
-            ),
-          ],
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 500;
+          if (isNarrow) {
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                _buildStatCard("Total Awards", total.toString(), "🏆", const Color(0xFF667EEA)),
+                _buildStatCard("This Year", thisYear.toString(), "📅", Colors.orange),
+                _buildStatCard("Academic", academic.toString(), "🎓", Colors.blue),
+                _buildStatCard("Sports", sports.toString(), "⚽", Colors.green),
+                if (_documentBytes != null)
+                  _buildStatCard(
+                    "Selected File",
+                    _documentName ?? "Document",
+                    "🖼️",
+                    const Color(0xFF764BA2),
+                    onView: () => _showCertificateDialog(bytes: _documentBytes, title: _titleController.text.isEmpty ? "Preview" : _titleController.text),
+                  ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: _buildStatCard("Total Awards", total.toString(), "🏆", const Color(0xFF667EEA))),
+              const SizedBox(width: 20),
+              Expanded(child: _buildStatCard("This Year", thisYear.toString(), "📅", Colors.orange)),
+              const SizedBox(width: 20),
+              Expanded(child: _buildStatCard("Academic", academic.toString(), "🎓", Colors.blue)),
+              const SizedBox(width: 20),
+              Expanded(child: _buildStatCard("Sports", sports.toString(), "⚽", Colors.green)),
+              if (_documentBytes != null) ...[
+                const SizedBox(width: 20),
+                Expanded(
+                  child: _buildStatCard(
+                    "Selected File",
+                    _documentName ?? "Document",
+                    "🖼️",
+                    const Color(0xFF764BA2),
+                    onView: () => _showCertificateDialog(bytes: _documentBytes, title: _titleController.text.isEmpty ? "Preview" : _titleController.text),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -1540,7 +1599,7 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
                     width: double.infinity,
                     height: 45,
                     child: ElevatedButton(
-                      onPressed: _addNewAward,
+                      onPressed: _isAddingAward ? null : _addNewAward,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.transparent,
                         shadowColor: Colors.transparent,
@@ -1549,15 +1608,22 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
                       ),
                       child: Ink(
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(colors: [Color(0xFF667eea), Color(0xFF764ba2)]),
+                          gradient: _isAddingAward ? null : const LinearGradient(colors: [Color(0xFF667eea), Color(0xFF764ba2)]),
+                          color: _isAddingAward ? Colors.grey : null,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Container(
                           alignment: Alignment.center,
-                          child: const Text(
-                            "Add Award",
-                            style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
-                          ),
+                          child: _isAddingAward
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
+                                )
+                              : const Text(
+                                  "Add Award",
+                                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
+                                ),
                         ),
                       ),
                     ),
@@ -1992,9 +2058,9 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
                 onPressed: () => _showCertificateDialog(initialIndex: index, title: award.title),
                 icon: const Icon(Icons.card_membership, size: 16),
                 label: Text(
-                  award.certificateUrls.length > 1 
-                    ? "View ${award.certificateUrls.length} Certificates" 
-                    : "View Certificate", 
+                  _certificateCount(award) > 1
+                    ? "View ${_certificateCount(award)} Certificates"
+                    : "View Certificate",
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)
                 ),
                 style: OutlinedButton.styleFrom(
@@ -2153,6 +2219,8 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
         TextFormField(
           controller: _studentIdController,
           onChanged: _onStudentIdChanged,
+          textCapitalization: TextCapitalization.characters,
+          inputFormatters: [UpperCaseTextFormatter()],
           decoration: InputDecoration(
             hintText: hint,
             helperText: _awardType == 'team' ? "Add multiple IDs (comma-separated)" : "Enter unique Student ID",

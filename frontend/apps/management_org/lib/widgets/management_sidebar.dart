@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:core/api/api_service.dart';
 import 'package:main_login/financial_login.dart';
+import '../main.dart' as app;
 
 class ManagementSidebar extends StatelessWidget {
   final LinearGradient gradient;
@@ -34,20 +35,22 @@ class ManagementSidebar extends StatelessWidget {
       await apiService.logout();
       
       if (context.mounted) {
-        if (role == 'financial') {
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (context) => const FinancialLoginPage()),
-            (route) => false,
-          );
-        } else {
-          Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
+        final navigator = app.SchoolManagementApp.navigatorKey.currentState;
+        if (navigator != null) {
+          if (role == 'financial') {
+            navigator.pushAndRemoveUntil(
+              MaterialPageRoute(builder: (context) => const FinancialLoginPage()),
+              (route) => false,
+            );
+          } else {
+            navigator.pushNamedAndRemoveUntil('/login', (route) => false);
+          }
         }
       }
     } catch (e) {
       print('Error during logout: $e');
       if (context.mounted) {
-        // Fallback navigation even if API fail
-        Navigator.of(context).pushNamedAndRemoveUntil('/login', (route) => false);
+        app.SchoolManagementApp.navigatorKey.currentState?.pushNamedAndRemoveUntil('/login', (route) => false);
       }
     }
   }
@@ -127,18 +130,24 @@ class ManagementSidebar extends StatelessWidget {
     return result;
   }
 
-  // Safe navigation helper for sidebar
+  // Safe navigation helper for sidebar - use global navigator so navigation
+  // works correctly after closing dialogs (avoids stale context / GlobalKey issues)
   void _navigateToRoute(BuildContext context, String route) {
     if (activeRoute == route) return;
 
-    final navigator = Navigator.of(context);
+    final navigator = app.SchoolManagementApp.navigatorKey.currentState;
+    if (navigator == null) return;
+
+    // Close drawer on mobile after menu tap so it doesn't stay open after routing
+    if (context.mounted && Scaffold.maybeOf(context)?.hasDrawer == true) {
+      Navigator.of(context).pop();
+    }
 
     // For dashboard routes, clear the stack
     if (route == '/dashboard' || route == '/financial-dashboard') {
       navigator.pushNamedAndRemoveUntil(route, (route) => false);
     } else {
       // For all other routes, just push them onto the stack
-      // This allows financial users and all users to navigate freely
       navigator.pushNamed(route);
     }
   }

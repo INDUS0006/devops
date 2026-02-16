@@ -33,11 +33,9 @@ class ResultsPage extends StatefulWidget {
 class _ResultsPageState extends State<ResultsPage> {
   bool _isLoading = true;
   List<dynamic> _results = [];
-  Map<String, int> _performanceData = {};
   String _overallGrade = '-';
   double _overallPercentage = 0.0;
   String? _selectedExamType;
-  final List<String> _examTypes = ['All', 'Final Exam', 'Midterm Exam', 'Project'];
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -88,21 +86,17 @@ class _ResultsPageState extends State<ResultsPage> {
       subjectScores[subject]!.add(score.toInt());
     }
 
-    final Map<String, int> performance = {};
     double totalScore = 0;
     int count = 0;
 
     subjectScores.forEach((subject, scores) {
       if (scores.isNotEmpty) {
         final avg = scores.reduce((a, b) => a + b) / scores.length;
-        performance[subject] = avg.round();
         totalScore += avg;
         count++;
       }
     });
 
-    _performanceData = performance;
-    
     if (count > 0) {
       _overallPercentage = totalScore / count;
       _overallGrade = _calculateGrade(_overallPercentage);
@@ -263,15 +257,7 @@ class _ResultsPageState extends State<ResultsPage> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                    child: _buildFilterSection(),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
                     child: _buildOverallSummaryCard(),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                    child: _buildPerformanceOverview(),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 25, 16, 0),
@@ -280,55 +266,6 @@ class _ResultsPageState extends State<ResultsPage> {
                 ],
               ),
             ),
-    );
-  }
-
-  Widget _buildPerformanceOverview() {
-    if (_performanceData.isEmpty) {
-      return Container(
-         padding: const EdgeInsets.all(18),
-         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(15),
-         ),
-         child: const Center(child: Text("No performance data available yet.")),
-      );
-    }
-  
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            "📊 Subject Performance",
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 18,
-              color: Color(0xFF34376a),
-            ),
-          ),
-          const Divider(height: 25, thickness: 1),
-          ..._performanceData.entries.map((e) {
-            return _PerformanceBar(
-              subject: e.key,
-              score: e.value,
-              scoreColor: _getScoreColor(e.value),
-            );
-          }),
-        ],
-      ),
     );
   }
 
@@ -481,116 +418,6 @@ class _ResultsPageState extends State<ResultsPage> {
     );
   }
 
-  Widget _buildFilterSection() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.filter_list, color: Color(0xFF6A67FC)),
-          const SizedBox(width: 12),
-          const Text(
-            "Sort by Type:",
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF34376a),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _selectedExamType ?? 'All',
-                isExpanded: true,
-                icon: const Icon(Icons.keyboard_arrow_down),
-                style: const TextStyle(
-                  color: Color(0xFF6A67FC),
-                  fontWeight: FontWeight.w600,
-                ),
-                items: _examTypes.map((String type) {
-                  return DropdownMenuItem<String>(
-                    value: type,
-                    child: Text(type),
-                  );
-                }).toList(),
-                onChanged: (String? newValue) {
-                  setState(() {
-                    _selectedExamType = newValue;
-                  });
-                  _fetchResults();
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PerformanceBar extends StatelessWidget {
-  final String subject;
-  final int score;
-  final Color scoreColor;
-
-  const _PerformanceBar({
-    required this.subject,
-    required this.score,
-    required this.scoreColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                subject,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w500,
-                  fontSize: 15,
-                  color: Color(0xFF353967),
-                ),
-              ),
-              Text(
-                "$score%",
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: scoreColor,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              minHeight: 12,
-              value: score / 100,
-              backgroundColor: const Color(0xFFf0f1f7),
-              valueColor: AlwaysStoppedAnimation(scoreColor),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _ResultTile extends StatelessWidget {

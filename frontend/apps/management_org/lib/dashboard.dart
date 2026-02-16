@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:main_login/main.dart' as main_login;
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
@@ -61,6 +60,7 @@ class _DashboardPageState extends State<DashboardPage> {
         api.get(Endpoints.activities),
         api.get(Endpoints.awards),
         api.get(Endpoints.notifications),
+        api.get(Endpoints.managementDashboardAnalytics),
       ]);
 
       if (mounted) {
@@ -140,12 +140,26 @@ class _DashboardPageState extends State<DashboardPage> {
               };
             }).toList().cast<Map<String, dynamic>>();
           }
+          // Analytics (attendance overview + academic performance)
+          _analyticsLoading = false;
+          if (responses.length > 7 && responses[7].success && responses[7].data != null) {
+            final d = responses[7].data as Map<String, dynamic>?;
+            if (d != null) {
+              final att = d['attendance_overview'];
+              final perf = d['academic_performance'];
+              _attendanceOverview = att is List ? List<Map<String, dynamic>>.from(att.map((e) => Map<String, dynamic>.from(e as Map))) : [];
+              _academicPerformance = perf is List ? List<Map<String, dynamic>>.from(perf.map((e) => Map<String, dynamic>.from(e as Map))) : [];
+            }
+          }
            _isLoading = false;
         });
       }
     } catch (e) {
       debugPrint('Error fetching dashboard data: $e');
-       if (mounted) setState(() => _isLoading = false);
+       if (mounted) setState(() {
+         _isLoading = false;
+         _analyticsLoading = false;
+       });
     }
   }
 
@@ -239,6 +253,9 @@ class _DashboardPageState extends State<DashboardPage> {
   List<Map<String, dynamic>> _recentAdmissions = [];
   List<Map<String, dynamic>> _galleryItems = [];
   List<Map<String, dynamic>> _rtiRequests = [];
+  List<Map<String, dynamic>> _attendanceOverview = [];
+  List<Map<String, dynamic>> _academicPerformance = [];
+  bool _analyticsLoading = true;
 
 
 
@@ -252,11 +269,12 @@ class _DashboardPageState extends State<DashboardPage> {
       end: Alignment.bottomRight,
     );
 
-    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final showSidebar = constraints.maxWidth >= 1100;
+        // Sidebar on large screens; hamburger drawer on tablet/mobile (< 900)
+        final showSidebar = constraints.maxWidth >= 900;
         final showDrawer = !showSidebar;
+        final isMobile = showDrawer;
         return Scaffold(
           key: _scaffoldKey,
           drawer: showSidebar
@@ -270,16 +288,22 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                   ),
                 ),
-          body: isAndroid
+          body: isMobile
               ? Container(
                   color: const Color(0xFFF5F6FA),
                   child: SafeArea(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        return SingleChildScrollView(
+                          padding: const EdgeInsets.all(12),
+                            child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
                           _Header(
                             showMenuButton: showDrawer,
                             onMenuTap: () =>
@@ -319,7 +343,8 @@ class _DashboardPageState extends State<DashboardPage> {
                             onNavigate: (section) {
                               _navigateToRoute('/$section');
                             },
-                            isAndroid: isAndroid,
+                            isAndroid: isMobile,
+                            forceSingleColumn: isMobile,
                           ),
                           const SizedBox(height: 12),
                           Column(
@@ -336,7 +361,11 @@ class _DashboardPageState extends State<DashboardPage> {
                             ],
                           ),
                           const SizedBox(height: 12),
-                          _AnalyticsSection(),
+                          _AnalyticsSection(
+                            attendanceOverview: _attendanceOverview,
+                            academicPerformance: _academicPerformance,
+                            isLoading: _analyticsLoading,
+                          ),
                           const SizedBox(height: 12),
                           _RecentActivitiesSection(
                             activities: _recentActivities,
@@ -362,8 +391,11 @@ class _DashboardPageState extends State<DashboardPage> {
                           _RTISection(
                             rtiRequests: _rtiRequests,
                           ),
-                        ],
-                      ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 )
@@ -417,14 +449,15 @@ class _DashboardPageState extends State<DashboardPage> {
                               );
                             },
                           ),
-                          SizedBox(height: isAndroid ? 16 : 24),
+                          SizedBox(height: isMobile ? 16 : 24),
                           _StatsGrid(
                             onNavigate: (section) {
                               _navigateToRoute('/$section');
                             },
-                            isAndroid: isAndroid,
+                            isAndroid: isMobile,
+                            forceSingleColumn: false,
                           ),
-                          SizedBox(height: isAndroid ? 16 : 24),
+                          SizedBox(height: isMobile ? 16 : 24),
                           LayoutBuilder(
                             builder: (context, inner) {
                               final stacked = inner.maxWidth < 800;
@@ -434,7 +467,8 @@ class _DashboardPageState extends State<DashboardPage> {
                                     stacked ? Axis.vertical : Axis.horizontal,
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Expanded(
+                                  Flexible(
+                                    fit: FlexFit.loose,
                                     child: _RecentTeachersSection(
                                       teachers: _recentTeachers,
                                     ),
@@ -443,7 +477,8 @@ class _DashboardPageState extends State<DashboardPage> {
                                     width: stacked ? 0 : 24,
                                     height: stacked ? 24 : 0,
                                   ),
-                                  Expanded(
+                                  Flexible(
+                                    fit: FlexFit.loose,
                                     child: _RecentStudentsSection(
                                       students: _recentStudents,
                                     ),
@@ -453,7 +488,11 @@ class _DashboardPageState extends State<DashboardPage> {
                             },
                           ),
                           const SizedBox(height: 24),
-                          _AnalyticsSection(),
+                          _AnalyticsSection(
+                            attendanceOverview: _attendanceOverview,
+                            academicPerformance: _academicPerformance,
+                            isLoading: _analyticsLoading,
+                          ),
                           const SizedBox(height: 24),
                           _RecentActivitiesSection(
                             activities: _recentActivities,
@@ -595,10 +634,12 @@ class _Header extends StatelessWidget {
 class _StatsGrid extends StatefulWidget {
   final ValueChanged<String> onNavigate;
   final bool isAndroid;
+  final bool forceSingleColumn;
 
   const _StatsGrid({
     required this.onNavigate,
     this.isAndroid = false,
+    this.forceSingleColumn = false,
   });
 
   @override
@@ -820,25 +861,35 @@ class _StatsGridState extends State<_StatsGrid> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Calculate responsive columns based on screen width
+        final w = constraints.maxWidth;
+        // On mobile (drawer layout): single column only. Desktop: responsive grid.
         int crossAxisCount;
         double childAspectRatio;
-        
-        if (constraints.maxWidth > 1600) {
+        double spacing;
+        if (widget.forceSingleColumn) {
+          crossAxisCount = 1;
+          childAspectRatio = 1.5;
+          spacing = 10;
+        } else if (w > 1600) {
           crossAxisCount = 6;
           childAspectRatio = 1.4;
-        } else if (constraints.maxWidth > 1200) {
+          spacing = 20;
+        } else if (w > 1200) {
           crossAxisCount = 4;
           childAspectRatio = 1.4;
-        } else if (constraints.maxWidth > 900) {
+          spacing = 20;
+        } else if (w > 900) {
           crossAxisCount = 3;
           childAspectRatio = 1.4;
-        } else if (constraints.maxWidth > 600) {
+          spacing = 16;
+        } else if (w > 600) {
           crossAxisCount = 2;
           childAspectRatio = 1.3;
+          spacing = 12;
         } else {
           crossAxisCount = 1;
           childAspectRatio = 1.5;
+          spacing = 10;
         }
 
         return GridView.builder(
@@ -846,8 +897,8 @@ class _StatsGridState extends State<_StatsGrid> {
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
-            crossAxisSpacing: 20,
-            mainAxisSpacing: 15,
+            crossAxisSpacing: spacing,
+            mainAxisSpacing: spacing,
             childAspectRatio: childAspectRatio,
           ),
           itemCount: stats.length,
@@ -1305,6 +1356,16 @@ class _ListItemState extends State<_ListItem> {
 }
 
 class _AnalyticsSection extends StatelessWidget {
+  final List<Map<String, dynamic>> attendanceOverview;
+  final List<Map<String, dynamic>> academicPerformance;
+  final bool isLoading;
+
+  const _AnalyticsSection({
+    required this.attendanceOverview,
+    required this.academicPerformance,
+    required this.isLoading,
+  });
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -1338,13 +1399,19 @@ class _AnalyticsSection extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 direction: stacked ? Axis.vertical : Axis.horizontal,
                 children: [
-                  Expanded(
-                    child: _AttendanceChart(),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: stacked
+                        ? SizedBox(height: 280, child: _AttendanceChart(data: attendanceOverview, isLoading: isLoading))
+                        : _AttendanceChart(data: attendanceOverview, isLoading: isLoading),
                   ),
                   if (!stacked) const SizedBox(width: 20),
                   if (stacked) const SizedBox(height: 20),
-                  Expanded(
-                    child: _PerformanceChart(),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: stacked
+                        ? SizedBox(height: 320, child: _PerformanceChart(data: academicPerformance, isLoading: isLoading))
+                        : _PerformanceChart(data: academicPerformance, isLoading: isLoading),
                   ),
                 ],
               );
@@ -1357,11 +1424,16 @@ class _AnalyticsSection extends StatelessWidget {
 }
 
 class _AttendanceChart extends StatelessWidget {
+  final List<Map<String, dynamic>> data;
+  final bool isLoading;
+
+  const _AttendanceChart({required this.data, required this.isLoading});
+
   @override
   Widget build(BuildContext context) {
-    // Adjusted data to match image: medium, lower, highest, lower, lowest, medium, medium
-    final data = [75, 65, 95, 80, 55, 70, 75];
-    final days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final percentages = data.map((e) => (e['percentage'] as num?)?.toDouble() ?? 0.0).toList();
+    final days = data.map((e) => (e['day'] as String?) ?? '').toList();
+    final maxVal = percentages.isEmpty ? 100.0 : (percentages.reduce((a, b) => a > b ? a : b).clamp(1.0, 100.0));
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -1390,46 +1462,52 @@ class _AttendanceChart extends StatelessWidget {
           const SizedBox(height: 20),
           SizedBox(
             height: 200,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: List.generate(data.length, (index) {
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          height: data[index] * 1.8,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
+            child: isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : (percentages.isEmpty && days.isEmpty)
+                    ? const Center(child: Text('No attendance data', style: TextStyle(color: Colors.grey)))
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: List.generate(percentages.length, (index) {
+                          final pct = index < percentages.length ? percentages[index] : 0.0;
+                          final h = maxVal > 0 ? (pct / maxVal * 180) : 0.0;
+                          return Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Container(
+                                    width: double.infinity,
+                                    height: h.clamp(4.0, 200.0),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                      ),
+                                      borderRadius: const BorderRadius.vertical(
+                                        top: Radius.circular(8),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    index < days.length ? days[index] : '',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
+                              ),
                             ),
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(8),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          days[index],
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey,
-                            fontWeight: FontWeight.w500,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ),
+                          );
+                        }),
+                      ),
           ),
         ],
       ),
@@ -1438,16 +1516,13 @@ class _AttendanceChart extends StatelessWidget {
 }
 
 class _PerformanceChart extends StatelessWidget {
+  final List<Map<String, dynamic>> data;
+  final bool isLoading;
+
+  const _PerformanceChart({required this.data, required this.isLoading});
+
   @override
   Widget build(BuildContext context) {
-    final data = [
-      {'subject': 'Mathematics', 'score': 85},
-      {'subject': 'Science', 'score': 92},
-      {'subject': 'English', 'score': 78},
-      {'subject': 'History', 'score': 88},
-      {'subject': 'Computer Science', 'score': 95},
-    ];
-
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -1473,7 +1548,16 @@ class _PerformanceChart extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          ...data.map((item) => Padding(
+          if (isLoading)
+            const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+          else if (data.isEmpty)
+            const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('No academic data', style: TextStyle(color: Colors.grey))))
+          else
+            ...data.map((item) {
+              final subject = item['subject'] as String? ?? '';
+              final score = (item['score'] as num?)?.toDouble() ?? 0.0;
+              final factor = (score / 100).clamp(0.0, 1.0);
+              return Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
@@ -1481,7 +1565,7 @@ class _PerformanceChart extends StatelessWidget {
                     Expanded(
                       flex: 2,
                       child: Text(
-                        item['subject'] as String,
+                        subject,
                         style: const TextStyle(
                           fontWeight: FontWeight.w500,
                           fontSize: 14,
@@ -1499,7 +1583,7 @@ class _PerformanceChart extends StatelessWidget {
                         ),
                         child: FractionallySizedBox(
                           alignment: Alignment.centerLeft,
-                          widthFactor: (item['score'] as int) / 100,
+                          widthFactor: factor,
                           child: Container(
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
@@ -1515,7 +1599,7 @@ class _PerformanceChart extends StatelessWidget {
                     SizedBox(
                       width: 45,
                       child: Text(
-                        '${item['score']}%',
+                        '${score.toStringAsFixed(1)}%',
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
                           color: Color(0xFF667EEA),
@@ -1526,7 +1610,8 @@ class _PerformanceChart extends StatelessWidget {
                     ),
                   ],
                 ),
-              )),
+              );
+            }),
         ],
       ),
     );
@@ -2091,80 +2176,71 @@ class _GalleryItemState extends State<_GalleryItem> {
             ],
           ),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Image Section
-              Expanded(
-                flex: 3,
-                child: Container(
-                  decoration: const BoxDecoration(
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                    child: Image.network(
-                      widget.item['image'],
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Container(
-                        color: Colors.grey[200],
-                        child: const Center(
-                          child: Icon(Icons.image_not_supported, color: Colors.grey),
-                        ),
+              // Image Section - fixed height so no Expanded in scroll context
+              SizedBox(
+                height: 120,
+                width: double.infinity,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                  child: Image.network(
+                    widget.item['image'],
+                    width: double.infinity,
+                    height: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: Colors.grey[200],
+                      child: const Center(
+                        child: Icon(Icons.image_not_supported, color: Colors.grey),
                       ),
                     ),
                   ),
                 ),
               ),
               // Content Section
-              Expanded(
-                flex: 2,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.item['title'] as String,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.black87,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            widget.item['date'] as String,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey,
-                            ),
-                          ),
-                        ],
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.item['title'] as String,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87,
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF667EEA).withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          widget.item['category'] as String,
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFF667EEA),
-                          ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.item['date'] as String,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF667EEA).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        widget.item['category'] as String,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: Color(0xFF667EEA),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ],

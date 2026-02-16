@@ -81,6 +81,24 @@ class CapitalizeFirstLetterOnlyFormatter extends TextInputFormatter {
   }
 }
 
+/// First letter uppercase, rest lowercase. Ensures correct capitalization even when caps lock is on.
+/// Useful for Subject, Section, and similar single-field labels.
+/// Example: "mathematics" -> "Mathematics", "MATHEMATICS" -> "Mathematics"
+class FirstLetterUpperCaseFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.isEmpty) return newValue;
+    final t = newValue.text;
+    final out = t.length == 1
+        ? t.toUpperCase()
+        : t[0].toUpperCase() + t.substring(1).toLowerCase();
+    return newValue.copyWith(text: out);
+  }
+}
+
 /// Capitalizes every character.
 /// Useful for Codes, IDs, Sections.
 /// Example: "abc" -> "ABC"

@@ -219,12 +219,50 @@ class ApiService {
     }
   }
 
+  /// For class teachers: fetch dates in the given month when attendance was recorded for their assigned class
+  static Future<Map<String, dynamic>> fetchAttendanceCalendarDates(int year, int month) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final uri = Uri.parse('$baseUrl/teacher/attendance-calendar-dates/').replace(
+        queryParameters: {'year': '$year', 'month': '$month'},
+      );
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        return data;
+      }
+      return {'is_class_teacher': false, 'dates': []};
+    } catch (e) {
+      debugPrint('Failed to fetch attendance calendar dates: $e');
+      return {'is_class_teacher': false, 'dates': []};
+    }
+  }
+
+  /// For class teachers: fetch attendance summary (present, absent, late, total, rate) for their assigned class on a date
+  static Future<Map<String, dynamic>> fetchAttendanceSummary(String dateYyyyMmDd) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final uri = Uri.parse('$baseUrl/teacher/attendance-summary/').replace(
+        queryParameters: {'date': dateYyyyMmDd},
+      );
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        return data;
+      }
+      return {'present': 0, 'absent': 0, 'late': 0, 'total': 0, 'attendance_rate': 0};
+    } catch (e) {
+      debugPrint('Failed to fetch attendance summary: $e');
+      return {'present': 0, 'absent': 0, 'late': 0, 'total': 0, 'attendance_rate': 0};
+    }
+  }
+
   /// Fetch current logged-in teacher's profile
   static Future<Map<String, dynamic>?> fetchTeacherProfile() async {
     try {
       final headers = await _getAuthHeaders();
       final resp = await http
-          .get(Uri.parse('http://127.0.0.1:8000/api/teacher/profile/'), headers: headers)
+          .get(Uri.parse('$baseUrl/teacher/profile/'), headers: headers)
           .timeout(const Duration(seconds: 30));
       if (resp.statusCode == 200) {
         return jsonDecode(resp.body) as Map<String, dynamic>;
@@ -233,6 +271,33 @@ class ApiService {
       return null;
     } catch (e) {
       debugPrint('Failed to fetch teacher profile: $e');
+      return null;
+    }
+  }
+
+  /// Update teacher profile photo (same as management: updates Teacher.profile_photo so both see the same).
+  /// [imageBytes] and [filename] (e.g. "photo.jpg") are required.
+  static Future<Map<String, dynamic>?> updateTeacherProfilePhoto(List<int> imageBytes, String filename) async {
+    try {
+      final headers = await _getAuthHeaders();
+      headers.remove('Content-Type');
+      final uri = Uri.parse('$baseUrl/teacher/profile/');
+      var request = http.MultipartRequest('PATCH', uri);
+      request.headers.addAll(headers);
+      request.files.add(http.MultipartFile.fromBytes(
+        'profile_photo',
+        imageBytes,
+        filename: filename,
+      ));
+      final streamed = await request.send().timeout(const Duration(seconds: 30));
+      final resp = await http.Response.fromStream(streamed);
+      if (resp.statusCode == 200) {
+        return jsonDecode(resp.body) as Map<String, dynamic>;
+      }
+      debugPrint('Failed to update teacher profile photo: ${resp.statusCode}');
+      return null;
+    } catch (e) {
+      debugPrint('Failed to update teacher profile photo: $e');
       return null;
     }
   }
@@ -335,6 +400,44 @@ class ApiService {
     } catch (e) {
       debugPrint('Error fetching class students: $e');
       return [];
+    }
+  }
+
+  /// Fetch class summary: total students, class average attendance, and per-student attendance (monthly, half-yearly, yearly).
+  static Future<Map<String, dynamic>?> fetchClassSummary(int classId) async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .get(Uri.parse('http://127.0.0.1:8000/api/teacher/class-students/class_summary/?class_obj=$classId'), headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        return data;
+      }
+      debugPrint('Failed to fetch class summary: ${resp.statusCode}');
+      return null;
+    } catch (e) {
+      debugPrint('Error fetching class summary: $e');
+      return null;
+    }
+  }
+
+  /// Fetch class summary for the teacher's assigned class (class_teacher_class / class_teacher_section). Use this so "Class Students" shows the right class.
+  static Future<Map<String, dynamic>?> fetchMyClassSummary() async {
+    try {
+      final headers = await _getAuthHeaders();
+      final resp = await http
+          .get(Uri.parse('http://127.0.0.1:8000/api/teacher/class-students/class_summary/?use_my_class=1'), headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        return data;
+      }
+      debugPrint('Failed to fetch my class summary: ${resp.statusCode}');
+      return null;
+    } catch (e) {
+      debugPrint('Error fetching my class summary: $e');
+      return null;
     }
   }
 
@@ -485,6 +588,25 @@ class ApiService {
       if (data is Map && data.containsKey('results')) {
         return data['results'] as List<dynamic>;
       }
+    }
+    return [];
+  }
+
+  /// Exams for Grades screen: all exams for class + section + exam_type in the school (all subjects, any teacher).
+  static Future<List<dynamic>> fetchExamsForGrades(String className, String section, String examType) async {
+    final headers = await _getAuthHeaders();
+    final uri = Uri.parse('$teacherBase/exams/for_grades/').replace(
+      queryParameters: {
+        'class_name': className,
+        'section': section,
+        'exam_type': examType,
+      },
+    );
+    final resp = await http.get(uri, headers: headers);
+    if (resp.statusCode == 200) {
+      final data = jsonDecode(resp.body);
+      if (data is List) return data;
+      if (data is Map && data.containsKey('results')) return data['results'] as List<dynamic>;
     }
     return [];
   }
@@ -695,10 +817,16 @@ class ApiService {
   static Future<Map<String, dynamic>?> getGroupDetails(String groupId) async {
     try {
       final headers = await _getAuthHeaders();
-      final resp = await http.get(Uri.parse('http://127.0.0.1:8000/api/student-parent/chat-groups/$groupId/get_members/'), headers: headers);
-      if (resp.statusCode == 200) return jsonDecode(resp.body) as Map<String, dynamic>;
+      final uri = Uri.parse('$baseUrl/student-parent/chat-groups/$groupId/get_members/');
+      final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      if (resp.statusCode == 200 && resp.body.isNotEmpty) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      }
       return null;
     } catch (e) {
+      debugPrint('getGroupDetails error: $e');
       return null;
     }
   }

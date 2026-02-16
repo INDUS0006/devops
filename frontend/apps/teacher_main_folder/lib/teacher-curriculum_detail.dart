@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:management_org/models/curriculum_model.dart';
@@ -287,8 +289,9 @@ class _TeacherCurriculumDetailPageState extends State<TeacherCurriculumDetailPag
         // ],
       ),
 
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
         child: Center(
           child: Container(
             constraints: const BoxConstraints(maxWidth: 800),
@@ -381,7 +384,7 @@ class _TeacherCurriculumDetailPageState extends State<TeacherCurriculumDetailPag
                         ),
                       ),
                       const SizedBox(width: 24),
-                      Expanded(child: _buildTextField('Subject', 'e.g. Mathematics', _subjectController, enabled: !isViewOnly)),
+                      Expanded(child: _buildTextField('Subject', 'e.g. Mathematics', _subjectController, enabled: !isViewOnly, inputFormatters: [FirstLetterUpperCaseFormatter()])),
                     ],
                   ),
                   const SizedBox(height: 24),
@@ -459,11 +462,12 @@ class _TeacherCurriculumDetailPageState extends State<TeacherCurriculumDetailPag
             ),
           ),
         ),
+        ),
       ),
     );
   }
 
-  Widget _buildTextField(String label, String hint, TextEditingController controller, {int maxLines = 1, bool isNumber = false, String? Function(String?)? validator, bool enabled = true}) {
+  Widget _buildTextField(String label, String hint, TextEditingController controller, {int maxLines = 1, bool isNumber = false, String? Function(String?)? validator, bool enabled = true, List<TextInputFormatter>? inputFormatters}) {
     if (!enabled) {
       return _buildViewField(label, controller.text);
     }
@@ -476,6 +480,7 @@ class _TeacherCurriculumDetailPageState extends State<TeacherCurriculumDetailPag
           controller: controller,
           maxLines: maxLines,
           enabled: enabled,
+          inputFormatters: inputFormatters,
           textCapitalization: isNumber ? TextCapitalization.none : (maxLines > 1 ? TextCapitalization.sentences : TextCapitalization.words),
           keyboardType: isNumber ? TextInputType.number : TextInputType.text,
           validator: validator ?? (value) => value == null || value.isEmpty ? '$label is required' : null,
@@ -585,10 +590,12 @@ class _TeacherCurriculumDetailPageState extends State<TeacherCurriculumDetailPag
             children: [
               const Text('Section', style: TextStyle(fontWeight: FontWeight.w600, color: Colors.black87)),
               const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: _selectedSection,
+              TextFormField(
+                initialValue: _selectedSection,
+                textCapitalization: TextCapitalization.none,
+                inputFormatters: [FirstLetterUpperCaseFormatter()],
                 decoration: InputDecoration(
-                  hintText: 'Optional',
+                  hintText: 'Optional (e.g. A, B)',
                   filled: true,
                   fillColor: Colors.grey[50],
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -602,9 +609,7 @@ class _TeacherCurriculumDetailPageState extends State<TeacherCurriculumDetailPag
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 ),
-                items: ['A', 'B', 'C', 'D'].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                onChanged: (v) => setState(() => _selectedSection = v),
-                hint: const Text('Optional'),
+                onChanged: (v) => setState(() => _selectedSection = v.trim().isEmpty ? null : v.trim()),
               ),
             ],
           ),

@@ -289,31 +289,9 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
   double get _avgAttendance =>
       _students.fold(0.0, (sum, s) => sum + s.attendance) / _students.length;
   int get _totalClasses => _students.map((s) => s.studentClass).toSet().length;
-  double get _academicsScore {
-    final scores = _students.map((s) {
-      final scoreStr = s.academics.overallScore.replaceAll('%', '');
-      return double.tryParse(scoreStr) ?? 85.6;
-    });
-    return scores.fold(0.0, (sum, score) => sum + score) / _students.length;
-  }
-
-  int get _extracurricularCount {
-    return _students.fold(0, (sum, s) {
-      final count = s.extracurricular.activities.split(',').length;
-      return sum + count;
-    });
-  }
 
   // Check if user has edit permissions (Financial users are read-only)
   bool get _canEdit => _userRole != 'financial';
-
-  String get _feesPaid {
-    final total = _students.fold(0, (sum, s) {
-      final paidStr = s.fees.paid.replaceAll('₹', '').replaceAll(',', '');
-      return sum + (int.tryParse(paidStr) ?? 42000);
-    });
-    return '₹${total.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (Match m) => '${m[1]},')}';
-  }
 
   void _filterStudents() {
     setState(() {
@@ -335,6 +313,20 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
     });
   }
 
+  int _getCertificateCount(Student student) {
+    if (student.awards.isEmpty) return 0;
+    int total = 0;
+    for (final a in student.awards) {
+      final certs = a['certificates'];
+      if (certs is List) {
+        total += certs.length;
+      } else {
+        total += 1;
+      }
+    }
+    return total;
+  }
+
   void _viewStudent(Student student) {
     showDialog<void>(
       context: context,
@@ -342,98 +334,101 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
       builder: (context) {
         return Dialog(
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(20),
           ),
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 800),
-            padding: const EdgeInsets.all(30),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${student.name} - Student Profile',
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF333333),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close, color: Color(0xFFAAAAAA)),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isCompact = constraints.maxWidth < 600;
-                      if (isCompact) {
-                        return Column(
-                          children: [
-                            _buildProfileImage(student),
-                            const SizedBox(height: 20),
-                            _buildProfileDetails(student),
-                          ],
-                        );
-                      }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _buildProfileImage(student),
-                          const SizedBox(width: 30),
-                          Expanded(child: _buildProfileDetails(student)),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 30),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (_canEdit) ...[
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF667EEA),
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820, maxHeight: 750),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                color: Colors.white.withValues(alpha: 0.95),
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.max,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${student.name} - Student Profile',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF333333),
                             ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 24,
-                              vertical: 12,
-                            ),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
                           ),
-                          onPressed: () {
-                            _editStudent(student);
-                          },
-                          child: const Text('Edit Profile'),
                         ),
-                        const SizedBox(width: 10),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
                       ],
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF6C757D),
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 12,
-                          ),
+                    ),
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                final isNarrow = constraints.maxWidth < 600;
+                                return Flex(
+                                  direction: isNarrow ? Axis.vertical : Axis.horizontal,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SizedBox(
+                                      width: isNarrow ? null : 220,
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          _buildProfileImage(student),
+                                          const SizedBox(height: 16),
+                                          _buildStudentStatCards(student),
+                                        ],
+                                      ),
+                                    ),
+                                    SizedBox(height: isNarrow ? 16 : 0, width: isNarrow ? 0 : 30),
+                                    Flexible(
+                                      fit: FlexFit.loose,
+                                      child: _buildProfileDetailsColumn(student),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 24),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 12,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                if (_canEdit)
+                                  _GradientButton(
+                                    label: 'Edit Profile',
+                                    colors: const [Color(0xFF667EEA), Color(0xFF764BA2)],
+                                    onTap: () {
+                                      Navigator.of(context).pop();
+                                      _editStudent(student);
+                                    },
+                                  ),
+                                _GradientButton(
+                                  label: 'Close',
+                                  colors: const [Color(0xFF6C757D), Color(0xFF495057)],
+                                  onTap: () => Navigator.of(context).pop(),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Close'),
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -534,75 +529,73 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             fontWeight: FontWeight.w600,
           ),
         ),
-        const SizedBox(height: 15),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _buildStatBadge(
-              icon: Icons.emoji_events,
-              label: "Awards",
-              count: student.awards.length.toString(),
-              color: const Color(0xFFFFD700), // Gold
-            ),
-            const SizedBox(width: 12),
-            _buildStatBadge(
-              icon: Icons.stars,
-              label: "Achievements",
-              count: _getAchievementCount(student),
-              color: const Color(0xFF667EEA),
-            ),
-          ],
+      ],
+    );
+  }
+
+  Widget _buildStudentStatCards(Student student) {
+    final awardsCount = student.awards.length;
+    final certCount = _getCertificateCount(student);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _buildStatCard(
+          icon: Icons.emoji_events,
+          label: 'Awards',
+          count: awardsCount,
+          color: const Color(0xFFFFD700),
+        ),
+        const SizedBox(height: 10),
+        _buildStatCard(
+          icon: Icons.card_membership,
+          label: 'Certificates',
+          count: certCount,
+          color: const Color(0xFF667EEA),
         ),
       ],
     );
   }
 
-  String _getAchievementCount(Student student) {
-    // Achievements in Extracurricular is a string. 
-    // We can count items if they are comma separated or just return a mock if empty.
-    if (student.extracurricular.achievements.isEmpty || student.extracurricular.achievements == 'None') {
-      return "0";
-    }
-    return student.extracurricular.achievements.split(',').length.toString();
-  }
-
-  Widget _buildStatBadge({
+  Widget _buildStatCard({
     required IconData icon,
     required String label,
-    required String count,
+    required int count,
     required Color color,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.2)),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
-      child: Column(
+      child: Row(
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 6),
-              Text(
-                count,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: color,
+          Icon(icon, size: 24, color: color),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              color: color.withOpacity(0.8),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: color.withValues(alpha: 0.9),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -610,14 +603,11 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
     );
   }
 
-  Widget _buildProfileDetails(Student student) {
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: 16,
-      mainAxisSpacing: 16,
-      childAspectRatio: 0.85,
+  Widget _buildProfileDetailsColumn(Student student) {
+    final awardItems = _buildAwardsListWithCount(student.awards);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _DetailCard(
           title: 'Academic Information',
@@ -628,6 +618,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             if (student.admissionDate.isNotEmpty) 'Admission Date: ${student.admissionDate}',
           ],
         ),
+        const SizedBox(height: 16),
         _DetailCard(
           title: 'Contact Information',
           items: [
@@ -636,6 +627,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             'Address: ${student.address}',
           ],
         ),
+        const SizedBox(height: 16),
         _DetailCard(
           title: 'Parent Information',
           items: [
@@ -647,6 +639,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             'Emergency Contact: ${student.emergencyContact}',
           ],
         ),
+        const SizedBox(height: 16),
         _DetailCard(
           title: 'Additional Details',
           items: [
@@ -655,7 +648,9 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             'Attendance: ${student.attendance}%',
           ],
         ),
+        const SizedBox(height: 16),
         _DetailCard(title: 'Medical Information', items: [student.medicalInfo]),
+        const SizedBox(height: 16),
         _DetailCard(
           title: 'Academics',
           items: [
@@ -665,6 +660,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             'Last Exam: ${student.academics.lastExam}',
           ],
         ),
+        const SizedBox(height: 16),
         _DetailCard(
           title: 'Extracurricular Activities',
           items: [
@@ -674,6 +670,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             'Participation: ${student.extracurricular.participation}',
           ],
         ),
+        const SizedBox(height: 16),
         _DetailCard(
           title: 'Fees Information',
           items: [
@@ -683,15 +680,28 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             'Payment Status: ${student.fees.status}',
           ],
         ),
-        if (student.awards.isNotEmpty)
+        if (student.awards.isNotEmpty) ...[
+          const SizedBox(height: 16),
           _DetailCard(
             title: 'Awards & Achievements',
-            items: student.awards.map((award) =>
-              '${award['title']} (${award['level']})\n${award['category']} • ${award['date'] != null ? award['date'].toString().split(' ')[0] : ''}'
-            ).toList(),
+            items: awardItems,
           ),
+        ],
       ],
     );
+  }
+
+  List<String> _buildAwardsListWithCount(List<Map<String, dynamic>> awards) {
+    final List<String> items = [];
+    for (var i = 0; i < awards.length; i++) {
+      final award = awards[i];
+      final num = i + 1;
+      final key = '${award['title']} (${award['level']})';
+      final dateStr = award['date'] != null ? award['date'].toString().split(' ')[0] : '';
+      final category = award['category'] ?? '';
+      items.add('$num. $key\n$category • $dateStr');
+    }
+    return items;
   }
 
   void _editStudent(Student student) {
@@ -815,7 +825,9 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
                   Expanded(
                     child: Container(
                       color: const Color(0xFFF5F6FA),
-                      child: _buildMainContent(isMobile: true),
+                      child: SafeArea(
+                        child: _buildMainContent(isMobile: true),
+                      ),
                     ),
                   ),
                 ],
@@ -839,7 +851,9 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
                 Expanded(
                   child: Container(
                     color: const Color(0xFFF5F6FA),
-                    child: _buildMainContent(isMobile: false),
+                    child: SafeArea(
+                      child: _buildMainContent(isMobile: false),
+                    ),
                   ),
                 ),
               ],
@@ -913,15 +927,16 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final crossAxisCount = isMobile ? 1 : 4;
-              final childAspectRatio = isMobile ? 3.4 : 1.35;
+              final w = constraints.maxWidth;
+              final crossAxisCount = w < 400 ? 1 : w < 600 ? 2 : w < 900 ? 3 : 4;
+              final childAspectRatio = w < 400 ? 2.2 : w < 600 ? 1.5 : 1.35;
               return GridView.count(
                 crossAxisCount: crossAxisCount,
                 childAspectRatio: childAspectRatio,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 20,
-                mainAxisSpacing: 20,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
                 children: [
                   _StatCard(
                     label: 'Total Students',
@@ -946,24 +961,6 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
                     value: '$_totalClasses',
                     icon: '🏫',
                     color: Colors.blue,
-                  ),
-                  _StatCard(
-                    label: 'Academics',
-                    value: '${_academicsScore.toStringAsFixed(1)}%',
-                    icon: '🎓',
-                    color: Colors.purple,
-                  ),
-                  _StatCard(
-                    label: 'Activities',
-                    value: '$_extracurricularCount',
-                    icon: '🏆',
-                    color: Colors.amber,
-                  ),
-                  _StatCard(
-                    label: 'Fees Collection',
-                    value: _feesPaid,
-                    icon: '💰',
-                    color: Colors.teal,
                   ),
                 ],
               );
@@ -1677,10 +1674,11 @@ class _DetailCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(10),
+        color: const Color(0xFFF8F9FA),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

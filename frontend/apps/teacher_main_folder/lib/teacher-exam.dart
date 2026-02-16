@@ -1,6 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import 'teacher-profile.dart';
 import '../services/api_service.dart' as api;
+
+// Class dropdown order: Nursery, LKG, UKG, Class 1 to 12
+const List<String> _kClassOrder = [
+  'Nursery', 'LKG', 'UKG',
+  'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6',
+  'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12',
+];
 
 // --- Constants (Your Data) ---
 // All dummy data constants removed.
@@ -21,6 +30,7 @@ class Exam {
   String instructions;
   String type;
   String room;
+  int passingMarks;
 
   Exam({
     required this.id,
@@ -36,6 +46,7 @@ class Exam {
     required this.instructions,
     required this.type,
     required this.room,
+    this.passingMarks = 40,
   });
 }
 
@@ -80,10 +91,63 @@ class TeacherDashboard extends StatefulWidget {
 
 class _TeacherDashboardState extends State<TeacherDashboard> {
   // Mock Data (Pre-filled examples)
-  List<Exam> exams = []; 
+  List<Exam> exams = [];
+
+  // Show schedule form only when (+) FAB is pressed
+  bool _showScheduleForm = false;
+  // Loading: page (exams + classes) and schedule button
+  bool _isPageLoading = true;
+  bool _isScheduling = false;
+  // When non-null, form is in edit mode and submit should update this exam
+  int? _editingExamId;
 
   // Form State Variables
   final _formKey = GlobalKey<FormState>();
+
+  /// Returns true if the error message indicates a slot-filled conflict from the API.
+  static bool _isSlotFilledError(String errorMsg) {
+    final lower = errorMsg.toLowerCase();
+    return lower.contains('slot') && lower.contains('filled');
+  }
+
+  /// Show "The slot is filled" dialog with OK button.
+  void _showSlotFilledDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Slot not available'),
+        content: const Text(
+          'The slot is filled. Another exam is already scheduled for this class, section, date and time.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Parse passing_marks from API (may be int or decimal e.g. 40.0).
+  static int _parsePassingMarks(dynamic value) {
+    if (value == null) return 40;
+    if (value is num) return value.toInt();
+    final s = value.toString().trim();
+    if (s.isEmpty) return 40;
+    return int.tryParse(s.split('.').first) ?? 40;
+  }
+
+  /// Format 24h "HH:mm" to 12h with AM/PM (e.g. "21:45" -> "9:45 PM").
+  static String _formatTime12(String time24) {
+    final parts = time24.split(':');
+    if (parts.isEmpty) return time24;
+    final h = int.tryParse(parts[0]) ?? 0;
+    final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
+    final period = h >= 12 ? 'PM' : 'AM';
+    final h12 = h == 0 ? 12 : (h > 12 ? h - 12 : h);
+    return '$h12:${m.toString().padLeft(2, '0')} $period';
+  }
 
   // Dynamic Lists (Mutable State)
   List<String> _availableSubjects = [];
@@ -102,6 +166,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
   String _startTime = '';
   int? _duration;
   int? _marks;
+  int? _passMarks;
   String _description = '';
   String _instructions = '';
   String? _type;
@@ -124,6 +189,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
   }
 
   Future<void> _loadData() async {
+    if (mounted) setState(() => _isPageLoading = true);
     try {
       // 1. Fetch Classes (Try Backend)
       final classes = await api.ApiService.fetchTeacherClasses();
@@ -147,13 +213,20 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
           if (mounted) {
             setState(() {
                 _sectionsMap = newSectionsMap;
-                _availableClasses = newClasses.toList()..sort();
-                
-                // Validate selected class
+                // Order classes: Nursery, LKG, UKG, Class 1..12, then any others from API
+                final raw = newClasses.toList();
+                _availableClasses = raw
+                  ..sort((a, b) {
+                    final i = _kClassOrder.indexOf(a);
+                    final j = _kClassOrder.indexOf(b);
+                    if (i >= 0 && j >= 0) return i.compareTo(j);
+                    if (i >= 0) return -1;
+                    if (j >= 0) return 1;
+                    return a.compareTo(b);
+                  });
                 if (_class != null && !_availableClasses.contains(_class)) {
                   _class = null;
                   _section = null;
-                  _availableSections = [];
                 }
             });
           }
@@ -161,12 +234,13 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
     } catch (e) {
       debugPrint('Error loading teacher classes: $e');
       if (mounted) {
+         setState(() => _isPageLoading = false);
          ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Error loading classes: $e')),
          );
       }
     }
-    
+
     try {
       // 2. Fetch Exams
       final fetchedExamsData = await api.ApiService.fetchTeacherExams();
@@ -208,16 +282,21 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
           instructions: e['instructions'] ?? '',
           type: e['exam_type'] ?? 'Exam',
           room: e['room_no'] ?? '',
+          passingMarks: _parsePassingMarks(e['passing_marks']),
         ));
       }
 
       if (mounted) {
         setState(() {
             exams = loadedExams;
+            _isPageLoading = false;
         });
+      } else {
+        _isPageLoading = false;
       }
     } catch (e) {
        debugPrint('Error loading exams: $e');
+       if (mounted) setState(() => _isPageLoading = false);
     }
   }
 
@@ -484,6 +563,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
     TextInputType type = TextInputType.text,
     dynamic initialValue,
     int maxLines = 1,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     String? stringInitialValue;
     if (initialValue is int || initialValue is double) {
@@ -510,6 +590,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
           initialValue: stringInitialValue,
           keyboardType: type,
           maxLines: maxLines,
+          inputFormatters: inputFormatters,
           style: const TextStyle(
             fontWeight: FontWeight.w600,
             color: Colors.black,
@@ -580,12 +661,30 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
         InkWell(
           onTap: () async {
             if (isTime) {
+              // Parse current 24h "HH:mm" to use as initial time
+              TimeOfDay initial = TimeOfDay.now();
+              if (currentValue != null && currentValue.isNotEmpty) {
+                final parts = currentValue.split(':');
+                if (parts.length >= 2) {
+                  final h = int.tryParse(parts[0]);
+                  final m = int.tryParse(parts[1]);
+                  if (h != null && m != null && h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+                    initial = TimeOfDay(hour: h, minute: m);
+                  }
+                }
+              }
               final TimeOfDay? picked = await showTimePicker(
                 context: context,
-                initialTime: TimeOfDay.now(),
+                initialTime: initial,
+                builder: (context, child) {
+                  return MediaQuery(
+                    data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+                    child: child!,
+                  );
+                },
               );
               if (picked != null) {
-                // Return HH:MM formatted string
+                // Store as 24h HH:mm for API
                 final hour = picked.hour.toString().padLeft(2, '0');
                 final minute = picked.minute.toString().padLeft(2, '0');
                 onSelected("$hour:$minute");
@@ -617,7 +716,9 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    currentValue != null && currentValue.isNotEmpty ? currentValue : hint,
+                    currentValue != null && currentValue.isNotEmpty
+                        ? (isTime ? _formatTime12(currentValue) : currentValue)
+                        : hint,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
@@ -643,6 +744,12 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
     Function(T?)? onChangedOverride,
     VoidCallback? onAddPressed, // Generic callback for "Add New"
   }) {
+    // Ensure current value is in the list so DropdownButton has exactly one matching item
+    // (e.g. when editing an exam with type "Half-yearly" that's not in default _examTypesList)
+    List<T> effectiveOptions = List<T>.from(options);
+    if (currentValue != null && !effectiveOptions.contains(currentValue)) {
+      effectiveOptions = [currentValue, ...effectiveOptions];
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -678,7 +785,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
           ),
         ),
         DropdownButtonFormField<T>(
-          initialValue: currentValue,
+          value: effectiveOptions.isEmpty || currentValue == null ? null : (effectiveOptions.contains(currentValue) ? currentValue : null),
           isExpanded: true,
           style: const TextStyle(
             fontWeight: FontWeight.w600,
@@ -709,7 +816,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               ),
             ),
           ),
-          items: options.map((T value) {
+          items: effectiveOptions.map((T value) {
             return DropdownMenuItem<T>(
               value: value,
               child: Text(value.toString(), overflow: TextOverflow.ellipsis),
@@ -758,10 +865,29 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
     );
   }
 
+  /// Compute exam status from date, start time and duration (upcoming / ongoing / completed).
+  String _examStatus(Exam exam) {
+    try {
+      final parts = exam.startTime.split(':');
+      final timeStr = parts.length >= 2
+          ? '${parts[0].padLeft(2, '0')}:${parts[1].padLeft(2, '0')}'
+          : exam.startTime;
+      final start = DateTime.parse('${exam.date}T$timeStr');
+      final end = start.add(Duration(minutes: exam.duration));
+      final now = DateTime.now();
+      if (now.isBefore(start)) return 'upcoming';
+      if (now.isAfter(end)) return 'completed';
+      return 'ongoing';
+    } catch (_) {
+      return exam.status;
+    }
+  }
+
   Widget _buildExamCard(Exam exam) {
+    final status = _examStatus(exam);
     Color statusColor;
     String statusText;
-    switch (exam.status) {
+    switch (status) {
       case 'upcoming':
         statusColor = const Color(0xFF6f42c1);
         statusText = 'Upcoming';
@@ -850,7 +976,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '${exam.date} at ${exam.startTime}',
+                        '${exam.date} at ${_formatTime12(exam.startTime)}',
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 10),
@@ -896,6 +1022,19 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                       const SizedBox(height: 6),
                       Text(
                         exam.room,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Pass Marks',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: Colors.black54,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        exam.passingMarks.toString(),
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ],
@@ -984,7 +1123,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
       crossAxisSpacing: 10,
       children: [
         _buildDetailItem(Icons.calendar_today, 'Date', exam.date),
-        _buildDetailItem(Icons.access_time, 'Time', exam.startTime),
+        _buildDetailItem(Icons.access_time, 'Time', _formatTime12(exam.startTime)),
         _buildDetailItem(Icons.timer, 'Duration', '${exam.duration} min'),
         _buildDetailItem(Icons.score, 'Marks', exam.marks.toString()),
         _buildDetailItem(Icons.meeting_room, 'Room', exam.room),
@@ -1027,36 +1166,128 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
   // --- Logic Methods ---
 
   Future<void> _scheduleExam() async {
-    if (_formKey.currentState!.validate()) {
-      _formKey.currentState!.save();
-      
-      // Prepare list of target sections
-      List<String> targetSections = [];
-      if (_section == 'ALL') {
-         if (_class != null && _sectionsMap.containsKey(_class)) {
-            targetSections = _sectionsMap[_class]!;
-         }
+    if (!_formKey.currentState!.validate()) return;
+    _formKey.currentState!.save();
+    if (mounted) setState(() => _isScheduling = true);
+    // Section is from text field: single section, ensure first letter uppercase
+    String? sectionVal = _section?.trim();
+      if (sectionVal != null && sectionVal.isNotEmpty) {
+        sectionVal = sectionVal.length == 1
+            ? sectionVal.toUpperCase()
+            : sectionVal[0].toUpperCase() + sectionVal.substring(1).toLowerCase();
+        _section = sectionVal;
+      }
+      final List<String> targetSections = (sectionVal != null && sectionVal.isNotEmpty)
+          ? [sectionVal]
+          : [];
+
+    if (targetSections.isEmpty) {
+      if (mounted) setState(() => _isScheduling = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a section')),
+      );
+      return;
+    }
+    if (_class == null || _class!.isEmpty) {
+      if (mounted) setState(() => _isScheduling = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please select a class')),
+      );
+      return;
+    }
+
+    // Combine Date and Time (used for both create and update)
+    List<String> timeParts = _startTime.split(':');
+    if (timeParts.length >= 2) {
+      timeParts[0] = timeParts[0].padLeft(2, '0');
+      timeParts[1] = timeParts[1].padLeft(2, '0');
+      _startTime = timeParts.join(':');
+    }
+    // Append local timezone offset so backend stores correct time (avoids 4:30 PM becoming 10 PM)
+    final offset = DateTime.now().timeZoneOffset;
+    final offsetHours = offset.inHours.abs();
+    final offsetMins = offset.inMinutes.abs() % 60;
+    final offsetStr = offset.isNegative
+        ? '-${offsetHours.toString().padLeft(2, '0')}:${offsetMins.toString().padLeft(2, '0')}'
+        : '+${offsetHours.toString().padLeft(2, '0')}:${offsetMins.toString().padLeft(2, '0')}';
+    String isoDateTime = "${_date}T${_startTime}:00$offsetStr";
+
+    // Edit mode: update existing exam
+    if (_editingExamId != null) {
+      final id = _editingExamId!;
+      int? classId;
+      try {
+        final sec = _section?.trim() ?? '';
+        final secNorm = sec.isEmpty ? sec : (sec.length == 1 ? sec.toUpperCase() : sec[0].toUpperCase() + sec.substring(1).toLowerCase());
+        final cls = _fetchedClasses.firstWhere(
+          (c) => c['name'].toString() == _class && c['section'].toString() == secNorm,
+        );
+        classId = cls['id'];
+      } catch (_) {
+        if (mounted) setState(() => _isScheduling = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Class/section not found for this exam')),
+        );
+        return;
+      }
+      final examData = {
+        'class_id': classId,
+        'title': _title,
+        'description': _description,
+        'instructions': _instructions,
+        'subject': _subject,
+        'exam_type': _type,
+        'duration_minutes': _duration,
+        'room_no': _room,
+        'exam_date': isoDateTime,
+        'total_marks': _marks,
+        'passing_marks': _passMarks ?? 40,
+      };
+      final result = await api.ApiService.updateExam(id, examData);
+      if (mounted) setState(() => _isScheduling = false);
+      if (result is! String) {
+        setState(() {
+          _showScheduleForm = false;
+          _editingExamId = null;
+          final idx = exams.indexWhere((e) => e.id == id);
+          if (idx >= 0) {
+            exams[idx] = Exam(
+              id: id,
+              title: _title,
+              subject: _subject ?? '',
+              className: '$_class - ${_section ?? ''}',
+              date: _date,
+              startTime: _startTime,
+              duration: _duration ?? 0,
+              marks: _marks ?? 0,
+              status: 'upcoming',
+              description: _description,
+              instructions: _instructions,
+              type: _type ?? 'Exam',
+              room: _room,
+              passingMarks: _passMarks ?? 40,
+            );
+          }
+        });
+        _formKey.currentState?.reset();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Exam updated successfully')),
+        );
+        await _loadData();
       } else {
-         targetSections = [_section!];
+        if (_isSlotFilledError(result)) {
+          _showSlotFilledDialog();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to update exam: $result')),
+          );
+        }
       }
-      
-      if (targetSections.isEmpty) {
-         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('No valid sections found for this class')),
-         );
-         return;
-      }
+      return;
+    }
 
-      // Combine Date and Time
-      List<String> timeParts = _startTime.split(':');
-      if (timeParts.length == 2) {
-          timeParts[0] = timeParts[0].padLeft(2, '0');
-          timeParts[1] = timeParts[1].padLeft(2, '0');
-          _startTime = timeParts.join(':');
-      }
-      String isoDateTime = "${_date}T${_startTime}:00";
-
-      int successCount = 0;
+    // Create mode: schedule new exam(s)
+    int successCount = 0;
       int failCount = 0;
       List<Exam> newExams = [];
       String? lastError;
@@ -1085,6 +1316,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
           'room_no': _room,
           'exam_date': isoDateTime,
           'total_marks': _marks,
+          'passing_marks': _passMarks ?? 40,
         };
 
         final result = await api.ApiService.createExam(examData);
@@ -1107,6 +1339,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
             instructions: _instructions,
             type: _type ?? 'Exam',
             room: _room,
+            passingMarks: _passMarks ?? 40,
           ));
         } else {
            failCount++;
@@ -1114,24 +1347,13 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
         }
       }
       
-      // Update UI results
+      // Update UI: close form, refresh list from API so latest record is visible
       if (successCount > 0) {
           setState(() {
-              exams.addAll(newExams);
-              // Sort by date descending
-              exams.sort((a, b) => b.date.compareTo(a.date));
+            _showScheduleForm = false;
+            _editingExamId = null;
           });
-          
-          String msg = 'Exam scheduled for $successCount sections successfully!';
-          if (failCount > 0) msg += ' ($failCount failed)';
-          
-          ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(msg)),
-          );
-          
           _formKey.currentState!.reset();
-          
-          // Reset form fields
           final tomorrow = DateTime.now().add(const Duration(days: 1));
           setState(() {
               _date =
@@ -1144,45 +1366,50 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               _subject = null;
               _class = null;
               _section = null;
-              _availableSections = [];
               _type = null;
               _duration = null;
               _marks = null;
+              _passMarks = null;
           });
+          String msg = successCount == 1
+              ? 'Exam scheduled successfully!'
+              : 'Exam scheduled for $successCount sections successfully!';
+          if (failCount > 0) msg += ' ($failCount failed)';
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+          await _loadData();
       } else {
-         ScaffoldMessenger.of(context).showSnackBar(
+        if (lastError != null && _isSlotFilledError(lastError)) {
+          _showSlotFilledDialog();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Failed to schedule exam. Error: $lastError')),
-         );
+          );
+        }
       }
-    }
+    if (mounted) setState(() => _isScheduling = false);
   }
 
   void _editExam(Exam exam) {
-    // Populate form with exam data
     setState(() {
+      _editingExamId = exam.id;
+      _showScheduleForm = true;
       _title = exam.title;
       _subject = exam.subject;
       _date = exam.date;
       _startTime = exam.startTime;
       _duration = exam.duration;
       _marks = exam.marks;
+      _passMarks = exam.passingMarks;
       _description = exam.description;
       _instructions = exam.instructions;
       _type = exam.type;
       _room = exam.room;
-      // Parse class and section from className string
       final parts = exam.className.split(' - ');
       if (parts.length >= 2) {
         _class = parts[0];
         _section = parts[1];
-        if (_sectionsMap.containsKey(_class)) {
-          _availableSections = _sectionsMap[_class]!;
-        }
       }
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Form populated for editing: ${exam.title}. Update and save.')),
-    );
   }
 
   void _deleteExam(int id) {
@@ -1217,9 +1444,21 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                   setState(() {
                     exams.removeWhere((e) => e.id == id);
                   });
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Exam deleted successfully')),
-                  );
+                  if (mounted) {
+                    showDialog(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: const Text('Deleted'),
+                        content: const Text('The record is deleted successfully.'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('OK'),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
               } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Failed to delete exam')),
@@ -1246,7 +1485,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
             children: [
               Text('${exam.subject} • ${exam.className}'),
               const SizedBox(height: 10),
-              Text('Date & Time: ${exam.date} at ${exam.startTime}'),
+              Text('Date & Time: ${exam.date} at ${_formatTime12(exam.startTime)}'),
               Text('Duration: ${exam.duration} min'),
               Text('Marks: ${exam.marks}'),
               Text('Room: ${exam.room}'),
@@ -1281,39 +1520,43 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
 
   @override
   Widget build(BuildContext context) {
-    final body = SingleChildScrollView(
-      padding: const EdgeInsets.all(20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildPageHeader(),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isWideScreen = constraints.maxWidth > 900;
-
-              if (isWideScreen) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: _buildFormSection()),
-                    const SizedBox(width: 30),
-                    Expanded(child: _buildExamsSection()),
-                  ],
-                );
-              } else {
-                return Column(
-                  children: [
-                    _buildFormSection(),
-                    const SizedBox(height: 30),
-                    _buildExamsSection(),
-                  ],
-                );
-              }
-            },
-          ),
-        ],
-      ),
-    );
+    final body = _isPageLoading
+        ? const Center(
+            child: Padding(
+              padding: EdgeInsets.all(32.0),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(
+                    valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF667eea)),
+                  ),
+                  SizedBox(height: 16),
+                  Text(
+                    'Loading exams...',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : SingleChildScrollView(
+            padding: const EdgeInsets.all(20.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildPageHeader(),
+                if (_showScheduleForm) ...[
+                  _buildFormSection(),
+                  const SizedBox(height: 24),
+                ],
+                if (!_showScheduleForm) _buildExamsSection(),
+              ],
+            ),
+          );
 
     if (widget.isEmbedded) {
       return body;
@@ -1328,6 +1571,16 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
       child: Scaffold(
         appBar: _buildHeader(context),
         body: body,
+        floatingActionButton: _showScheduleForm
+            ? null
+            : FloatingActionButton(
+                onPressed: () => setState(() {
+                  _editingExamId = null;
+                  _showScheduleForm = true;
+                }),
+                backgroundColor: Theme.of(context).colorScheme.primary,
+                child: const Icon(Icons.add, color: Colors.white, size: 28),
+              ),
       ),
     );
   }
@@ -1351,13 +1604,23 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                     size: 28,
                   ),
                   const SizedBox(width: 10),
-                  const Text(
-                    'Schedule New Exam',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.black87,
+                  Expanded(
+                    child: Text(
+                      _editingExamId != null ? 'Edit Exam' : 'Schedule New Exam',
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.black87,
+                      ),
                     ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() {
+                      _showScheduleForm = false;
+                      _editingExamId = null;
+                    }),
+                    tooltip: 'Close form',
                   ),
                 ],
               ),
@@ -1383,26 +1646,24 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                     setState(() {
                       _class = val;
                       _section = null;
-                      if (val != null && _sectionsMap.containsKey(val)) {
-                        _availableSections = List.from(_sectionsMap[val]!);
-                        if (_availableSections.isNotEmpty) {
-                          _availableSections.insert(0, 'ALL');
-                        }
-                      } else {
-                        _availableSections = [];
-                      }
                     });
                   },
                 ),
-                _buildDropdown<String>(
+                _buildTextFormField(
                   'Section',
-                  _section,
-                  _availableSections,
-                  _availableSections.isEmpty
-                      ? 'Select class first'
-                      : 'Select section...',
-                  (value) => _section = value,
-                  onAddPressed: _promptAddSection,
+                  'Enter section (e.g. A, B, F)',
+                  (value) {
+                    final v = value?.trim();
+                    if (v != null && v.isNotEmpty) {
+                      _section = v.length == 1
+                          ? v.toUpperCase()
+                          : v[0].toUpperCase() + v.substring(1).toLowerCase();
+                    } else {
+                      _section = null;
+                    }
+                  },
+                  initialValue: _section,
+                  inputFormatters: [FirstLetterUpperCaseFormatter()],
                 ),
               ]),
 
@@ -1411,6 +1672,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                 'Enter subject',
                 (value) => _subject = value,
                 initialValue: _subject,
+                inputFormatters: [FirstLetterUpperCaseFormatter()],
               ),
 
               _buildFormRow([
@@ -1446,6 +1708,13 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                   type: TextInputType.number,
                   initialValue: _marks,
                 ),
+                _buildTextFormField(
+                  'Pass Marks',
+                  '40',
+                  (value) => _passMarks = int.tryParse(value ?? ''),
+                  type: TextInputType.number,
+                  initialValue: _passMarks,
+                ),
               ]),
 
               _buildTextFormField(
@@ -1464,13 +1733,12 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               ),
 
               _buildFormRow([
-                _buildDropdown<String>(
+                _buildTextFormField(
                   'Exam Type',
-                  _type,
-                  _examTypesList,
-                  'Select type...',
+                  'e.g. Final Exam 1, Half-yearly',
                   (value) => _type = value,
-                  onAddPressed: _promptAddExamType,
+                  initialValue: _type,
+                  inputFormatters: [FirstLetterUpperCaseFormatter()],
                 ),
                 _buildTextFormField(
                   'Room/Classroom',
@@ -1481,21 +1749,35 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               ]),
 
               const SizedBox(height: 10),
-              ElevatedButton.icon(
-                onPressed: _scheduleExam,
-                icon: const Icon(Icons.check),
-                label: const Text(
-                  'Schedule Exam',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF51cf66),
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size.fromHeight(55),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+              SizedBox(
+                height: 55,
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _isScheduling ? null : _scheduleExam,
+                  icon: _isScheduling
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Icon(Icons.check),
+                  label: Text(
+                    _isScheduling
+                        ? (_editingExamId != null ? 'Updating...' : 'Scheduling...')
+                        : (_editingExamId != null ? 'Update Exam' : 'Schedule Exam'),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                   ),
-                  elevation: 5,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF51cf66),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    elevation: 5,
+                  ),
                 ),
               ),
             ],

@@ -103,6 +103,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
   final _studentIdController = TextEditingController();
   final _studentNameController = TextEditingController();
   final _classController = TextEditingController();
+  final _sectionController = TextEditingController(); // Section from student fetch, read-only
   final _totalAmountController = TextEditingController();
   final _lateFeeController = TextEditingController();
   final _descriptionController = TextEditingController();
@@ -167,6 +168,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
     _studentIdController.dispose();
     _studentNameController.dispose();
     _classController.dispose();
+    _sectionController.dispose();
     _totalAmountController.dispose();
     _lateFeeController.dispose();
     _descriptionController.dispose();
@@ -239,6 +241,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
     _studentIdController.text = '';
     _studentNameController.text = '';
     _classController.text = '';
+    _sectionController.text = '';
     _totalAmountController.text = '';
     _lateFeeController.text = '';
     _descriptionController.text = '';
@@ -262,6 +265,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
         _studentIdController.clear();
         _studentNameController.clear();
         _classController.clear();
+        _sectionController.clear();
         _totalAmountController.clear();
         _lateFeeController.clear();
         _descriptionController.clear();
@@ -277,6 +281,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
       setState(() {
         _studentNameController.clear();
         _classController.clear();
+        _sectionController.clear();
         _selectedSection = null;
         _studentEmail = null;
       });
@@ -300,11 +305,14 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
         
         if (admissions.isNotEmpty) {
           final admission = admissions.first as Map<String, dynamic>;
+          final section = admission['section'] ?? admission['student_section'];
+          final sectionStr = (section?.toString().trim() ?? '').isNotEmpty ? section.toString().trim() : '';
           if (mounted) {
             setState(() {
-            _studentNameController.text = admission['student_name'] ?? '';
-            _classController.text = admission['applying_class'] ?? '';
-            _selectedSection = admission['section'];
+              _studentNameController.text = admission['student_name'] ?? '';
+              _classController.text = admission['applying_class'] ?? '';
+              _selectedSection = sectionStr.isEmpty ? null : sectionStr;
+              _sectionController.text = sectionStr;
               _studentEmail = admission['email'];
             });
           }
@@ -332,13 +340,16 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
           if (s['student_id']?.toString().toUpperCase() == studentId.toUpperCase() || 
               s['id']?.toString() == studentId ||
               (s['student_id'] != null && s['student_id'].toString().contains(studentId))) {
+            final section = s['section'] ?? s['student_section'];
+            final sectionStr = (section?.toString().trim() ?? '').isNotEmpty ? section.toString().trim() : '';
             if (mounted) {
-          setState(() {
+              setState(() {
                 _studentNameController.text = s['student_name'] ?? '';
                 _classController.text = s['applying_class'] ?? '';
-                _selectedSection = s['section'];
+                _selectedSection = sectionStr.isEmpty ? null : sectionStr;
+                _sectionController.text = sectionStr;
                 _studentEmail = s['email'];
-          });
+              });
             }
             studentFound = true;
           // Load fees for this student
@@ -1609,8 +1620,10 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
                                       studentIdController: _studentIdController,
                                       studentNameController: _studentNameController,
                                       classController: _classController,
+                                      sectionController: _sectionController,
                                       selectedSection: _selectedSection,
                                       onSectionChanged: (value) => setState(() => _selectedSection = value),
+                                      studentDataFetched: _studentNameController.text.trim().isNotEmpty,
                                       totalAmountController: _totalAmountController,
                                       lateFeeController: _lateFeeController,
                                       descriptionController: _descriptionController,
@@ -1649,6 +1662,7 @@ class _FeesManagementPageState extends State<FeesManagementPage> {
                                           setState(() {
                                             _studentNameController.clear();
                                             _classController.clear();
+                                            _sectionController.clear();
                                             _selectedSection = null;
                                           });
                                         }
@@ -2455,62 +2469,41 @@ class _StatsOverview extends StatelessWidget {
       collectionRate = (totalPaid / totalFees) * 100;
     }
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.95),
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+    final stats = [
+      _StatCard(icon: Icons.account_balance_wallet, iconColor: Colors.amber, label: 'Total Fees', value: '₹${totalFees.toStringAsFixed(0)}', valueColor: Colors.black87),
+      _StatCard(icon: Icons.check_circle, iconColor: Colors.green, label: 'Paid', value: '₹${totalPaid.toStringAsFixed(0)}', valueColor: Colors.green),
+      _StatCard(icon: Icons.pending, iconColor: Colors.red, label: 'Pending', value: '₹${totalPending.toStringAsFixed(0)}', valueColor: Colors.red),
+      _StatCard(icon: Icons.bar_chart, iconColor: Colors.blue, label: 'Collection Rate', value: '${collectionRate.toStringAsFixed(0)}%', valueColor: Colors.blue),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final crossAxisCount = w < 400 ? 1 : w < 700 ? 2 : w < 1000 ? 3 : 4;
+        final childAspectRatio = crossAxisCount == 1 ? 2.2 : (w < 500 ? 1.4 : 1.5);
+        return Container(
+          padding: EdgeInsets.symmetric(horizontal: w < 400 ? 12 : 20, vertical: 16),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(15),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.1),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _StatCard(
-              icon: Icons.account_balance_wallet,
-              iconColor: Colors.amber,
-              label: 'Total Fees',
-              value: '₹${totalFees.toStringAsFixed(0)}',
-              valueColor: Colors.black87,
-            ),
+          child: GridView.count(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: childAspectRatio,
+            children: stats,
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: _StatCard(
-              icon: Icons.check_circle,
-              iconColor: Colors.green,
-              label: 'Paid',
-              value: '₹${totalPaid.toStringAsFixed(0)}',
-              valueColor: Colors.green,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: _StatCard(
-              icon: Icons.pending,
-              iconColor: Colors.red,
-              label: 'Pending',
-              value: '₹${totalPending.toStringAsFixed(0)}',
-              valueColor: Colors.red,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: _StatCard(
-              icon: Icons.bar_chart,
-              iconColor: Colors.blue,
-              label: 'Collection Rate',
-              value: '${collectionRate.toStringAsFixed(0)}%',
-              valueColor: Colors.blue,
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -2532,55 +2525,66 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final pad = constraints.maxWidth < 120 ? 6.0 : (constraints.maxWidth < 200 ? 10.0 : 16.0);
+        return Container(
+          padding: EdgeInsets.all(pad),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade200),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: iconColor.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              icon,
-              color: iconColor,
-              size: 24,
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: iconColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, color: iconColor, size: 22),
+              ),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: valueColor,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey.shade600,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: valueColor,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.grey.shade600,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -3158,17 +3162,16 @@ class _HeaderState extends State<_Header> {
                               ),
                             );
                             
-                            // Wait for 2 seconds then logout and redirect
+                            // Capture root navigator before delay (context invalid after async gap)
+                            final rootNav = Navigator.of(this.context, rootNavigator: true);
                             Future.delayed(const Duration(seconds: 2), () async {
                               await AuthService().logout();
-                              if (mounted) {
-                                Navigator.of(this.context, rootNavigator: true).pushAndRemoveUntil(
-                                  MaterialPageRoute(
-                                    builder: (_) => const main_login.LoginScreen(),
-                                  ),
-                                  (_) => false,
-                                );
-                              }
+                              rootNav.pushAndRemoveUntil(
+                                MaterialPageRoute(
+                                  builder: (_) => const main_login.LoginScreen(),
+                                ),
+                                (_) => false,
+                              );
                             });
                           }
                         } else {
@@ -3441,8 +3444,10 @@ class _AddFeeSection extends StatelessWidget {
   final TextEditingController studentIdController;
   final TextEditingController studentNameController;
   final TextEditingController classController;
+  final TextEditingController sectionController;
   final String? selectedSection;
   final ValueChanged<String?> onSectionChanged;
+  final bool studentDataFetched; // when true, name/class/section are read-only
   final TextEditingController totalAmountController;
   final TextEditingController lateFeeController;
   final TextEditingController descriptionController;
@@ -3461,8 +3466,10 @@ class _AddFeeSection extends StatelessWidget {
     required this.studentIdController,
     required this.studentNameController,
     required this.classController,
+    required this.sectionController,
     required this.selectedSection,
     required this.onSectionChanged,
+    required this.studentDataFetched,
     required this.totalAmountController,
     required this.lateFeeController,
     required this.descriptionController,
@@ -3589,16 +3596,15 @@ class _AddFeeSection extends StatelessWidget {
                       'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10',
                       'Class 11', 'Class 12'
                     ].map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                    onChanged: (v) => classController.text = v ?? '',
+                    onChanged: studentDataFetched ? null : (v) => classController.text = v ?? '',
                     validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 20),
-            // Replaced Dropdown with Autocomplete
             TextFormField(
-              initialValue: selectedSection,
+              controller: sectionController,
               decoration: InputDecoration(
                 labelText: 'Section *',
                 hintText: 'e.g. A, B, LOTUS',
@@ -3607,15 +3613,16 @@ class _AddFeeSection extends StatelessWidget {
                 ),
                 prefixIcon: const Icon(Icons.class_outlined),
                 filled: true,
-                fillColor: Colors.grey.shade50,
+                fillColor: studentDataFetched ? Colors.grey.shade100 : Colors.grey.shade50,
               ),
+              readOnly: studentDataFetched,
               textCapitalization: TextCapitalization.characters,
               inputFormatters: [
                 UpperCaseTextFormatter(),
-                FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
+                FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z]')),
               ],
-              onChanged: (v) => onSectionChanged(v.trim().toUpperCase()),
-              validator: (value) => value == null || value.isEmpty ? 'Required' : null,
+              onChanged: studentDataFetched ? null : (v) => onSectionChanged(v.trim().toUpperCase()),
+              validator: (value) => (value == null || value.isEmpty) ? 'Required' : null,
             ),
             const SizedBox(height: 20),
             Row(
@@ -3811,6 +3818,206 @@ class _AddFeeSection extends StatelessWidget {
   }
 }
 
+/// Content below search: loading, one summary card, one-per-student list, or empty message.
+class _SearchResultContent extends StatelessWidget {
+  final bool isLoadingSummary;
+  final Map<String, dynamic>? studentFeeSummary;
+  final List<FeeRecord> fees;
+  final Map<String, bool> expandedFeeTypes;
+  final Function(String) onToggleFeeType;
+  final Function(int) onMarkAsPaid;
+  final Function(int) onUploadReceipt;
+  final Function(Map<String, dynamic>) onEditFee;
+  final Function(int) onDeleteFee;
+  final Function(Map<String, dynamic>) onViewFee;
+  final ValueChanged<String> onSearchChanged;
+
+  const _SearchResultContent({
+    required this.isLoadingSummary,
+    this.studentFeeSummary,
+    required this.fees,
+    required this.expandedFeeTypes,
+    required this.onToggleFeeType,
+    required this.onMarkAsPaid,
+    required this.onUploadReceipt,
+    required this.onEditFee,
+    required this.onDeleteFee,
+    required this.onViewFee,
+    required this.onSearchChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (isLoadingSummary) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32.0),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+    if (studentFeeSummary != null) {
+      return Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: (MediaQuery.of(context).size.width - 200) * 0.75,
+          child: _StudentFeeDetailCard(
+            summary: studentFeeSummary!,
+            expandedFeeTypes: expandedFeeTypes,
+            onToggleFeeType: onToggleFeeType,
+            onMarkAsPaid: onMarkAsPaid,
+            onUploadReceipt: onUploadReceipt,
+            onEditFee: onEditFee,
+            onDeleteFee: onDeleteFee,
+            onViewFee: onViewFee,
+          ),
+        ),
+      );
+    }
+    if (fees.isNotEmpty) {
+      return _buildOneCardPerStudent(context, fees, onSearchChanged);
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.person_off,
+              size: 64,
+              color: Colors.grey.shade400,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'No student data found',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey.shade700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Try adjusting your filters',
+              style: TextStyle(
+                fontSize: 14,
+                color: Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Builds one stat card per student (groups fee records by student so the same student is not shown twice).
+/// Uses a single key per student: name + class + section (normalized) so we always get exactly one card per student.
+Widget _buildOneCardPerStudent(
+  BuildContext context,
+  List<FeeRecord> fees,
+  ValueChanged<String> onSearchChanged,
+) {
+  final Map<String, List<FeeRecord>> byStudent = {};
+  for (final fee in fees) {
+    // Single key per student so count is always one per student (same name+class+section = one card)
+    final key = '${(fee.studentName).trim().toLowerCase()}|${(fee.applyingClass).trim().toLowerCase()}|${(fee.section).trim().toLowerCase()}';
+    byStudent.putIfAbsent(key, () => []).add(fee);
+  }
+  final entries = byStudent.entries.toList();
+  return Container(
+    constraints: const BoxConstraints(maxHeight: 600),
+    child: ListView.builder(
+      shrinkWrap: true,
+      itemCount: entries.length,
+      itemBuilder: (context, index) {
+        final list = entries[index].value;
+        final first = list.first;
+        final totalDue = list.fold<double>(0, (s, f) => s + f.dueAmount);
+        final isPaid = totalDue == 0;
+        return Card(
+          elevation: 2,
+          margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            horizontalTitleGap: 16,
+            leading: CircleAvatar(
+              backgroundColor: const Color(0xFF667EEA).withValues(alpha: 0.1),
+              child: Text(
+                first.studentName.isNotEmpty ? first.studentName[0].toUpperCase() : '?',
+                style: const TextStyle(color: Color(0xFF667EEA), fontWeight: FontWeight.bold),
+              ),
+            ),
+            title: Text(
+              first.studentName,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+            ),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.class_, size: 14, color: Colors.grey[600]),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${first.applyingClass}  •  Section ${first.section}',
+                        style: TextStyle(color: Colors.grey[700]),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(Icons.attach_money, size: 14, color: Colors.grey[600]),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Due: ₹${totalDue.toStringAsFixed(0)}',
+                        style: TextStyle(
+                          color: totalDue > 0 ? Colors.red[700] : Colors.green[700],
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            trailing: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: isPaid
+                    ? Colors.green.withValues(alpha: 0.1)
+                    : Colors.orange.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: isPaid
+                      ? Colors.green.withValues(alpha: 0.5)
+                      : Colors.orange.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Text(
+                isPaid ? 'PAID' : 'PENDING',
+                style: TextStyle(
+                  color: isPaid ? Colors.green : Colors.orange,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            onTap: () {
+              onSearchChanged(first.studentId ?? first.studentName);
+            },
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class _SearchFilterSection extends StatelessWidget {
   final String searchQuery;
   final TextEditingController searchController;
@@ -3977,155 +4184,20 @@ class _SearchFilterSection extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 20),
-          // Show stat card if student summary is available, otherwise show fee list
-          if (isLoadingSummary)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(32.0),
-                child: CircularProgressIndicator(),
-                    ),
-            )
-          else if (studentFeeSummary != null)
-            // Show stat card - increased width to 75% for one record at a time
-            Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: (MediaQuery.of(context).size.width - 200) * 0.75, // Increased width to ~75% for better visibility
-                child: _StudentFeeDetailCard(
-                  summary: studentFeeSummary!,
-                  expandedFeeTypes: expandedFeeTypes,
-                  onToggleFeeType: onToggleFeeType,
-                  onMarkAsPaid: onMarkAsPaid,
-                  onUploadReceipt: onUploadReceipt,
-                  onEditFee: onEditFee,
-                  onDeleteFee: onDeleteFee,
-                  onViewFee: onViewFee,
-                ),
-              ),
-            )
-          else if (fees.isNotEmpty)
-            Container(
-              constraints: const BoxConstraints(maxHeight: 600),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: fees.length,
-                itemBuilder: (context, index) {
-                  final fee = fees[index];
-                  return Card(
-                    elevation: 2,
-                    margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    child: ListTile(
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      horizontalTitleGap: 16,
-                      leading: CircleAvatar(
-                        backgroundColor: const Color(0xFF667EEA).withValues(alpha: 0.1),
-                        child: Text(
-                          fee.studentName.isNotEmpty ? fee.studentName[0].toUpperCase() : '?',
-                          style: const TextStyle(color: Color(0xFF667EEA), fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      title: Text(
-                        fee.studentName,
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                      ),
-                      subtitle: Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(Icons.class_, size: 14, color: Colors.grey[600]),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${fee.applyingClass}  •  Section ${fee.section}',
-                                  style: TextStyle(color: Colors.grey[700]),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Icon(Icons.attach_money, size: 14, color: Colors.grey[600]),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Due: ₹${fee.dueAmount}',
-                                  style: TextStyle(
-                                    color: fee.dueAmount > 0 ? Colors.red[700] : Colors.green[700],
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      trailing: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: fee.status == FeeStatus.paid 
-                              ? Colors.green.withValues(alpha: 0.1) 
-                              : Colors.orange.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: fee.status == FeeStatus.paid 
-                                ? Colors.green.withValues(alpha: 0.5) 
-                                : Colors.orange.withValues(alpha: 0.5),
-                          ),
-                        ),
-                        child: Text(
-                          fee.status.name.toUpperCase(),
-                          style: TextStyle(
-                            color: fee.status == FeeStatus.paid ? Colors.green : Colors.orange,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      onTap: () {
-                         // Trigger search to show the detail view
-                         onSearchChanged(fee.studentId ?? fee.studentName);
-                      },
-                    ),
-                  );
-                },
-              ),
-            )
-          else
-            // Show "No student data" message when no fees found
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32.0),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.person_off,
-                      size: 64,
-                      color: Colors.grey.shade400,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'No student data found',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.grey.shade700,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Try adjusting your filters',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          // Show stat card if student summary is available, otherwise show fee list (one card per student)
+          _SearchResultContent(
+            isLoadingSummary: isLoadingSummary,
+            studentFeeSummary: studentFeeSummary,
+            fees: fees,
+            expandedFeeTypes: expandedFeeTypes,
+            onToggleFeeType: onToggleFeeType,
+            onMarkAsPaid: onMarkAsPaid,
+            onUploadReceipt: onUploadReceipt,
+            onEditFee: onEditFee,
+            onDeleteFee: onDeleteFee,
+            onViewFee: onViewFee,
+            onSearchChanged: onSearchChanged,
+          ),
         ],
       ),
     );

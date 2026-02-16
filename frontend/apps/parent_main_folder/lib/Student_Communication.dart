@@ -1245,7 +1245,16 @@ class _ChatScreenState extends State<_ChatScreen> {
           for (var m in membersList) {
              if (m is! Map) continue;
              final id = m['user_id']?.toString() ?? '';
-             final name = m['full_name']?.toString() ?? m['username']?.toString() ?? 'Unknown';
+             // Build display name like backend/teacher: first_name + last_name, then full_name, then username (never Unknown if we have username)
+             String name = '';
+             final fn = m['first_name']?.toString()?.trim() ?? '';
+             final ln = m['last_name']?.toString()?.trim() ?? '';
+             if (fn.isNotEmpty || ln.isNotEmpty) {
+               name = '$fn $ln'.trim();
+             }
+             if (name.isEmpty) name = m['full_name']?.toString()?.trim() ?? '';
+             if (name.isEmpty) name = m['username']?.toString()?.trim() ?? '';
+             if (name.isEmpty) name = 'Unknown';
              if (id.isNotEmpty) {
                _groupMembers[id] = name;
                if (id == widget.studentUserId) amIMember = true;
@@ -1520,7 +1529,13 @@ class _ChatScreenState extends State<_ChatScreen> {
               final messageText = data['message']?.toString() ?? '';
               final senderId = data['sender_id']?.toString() ?? '';
               final senderUsername = data['sender_username']?.toString() ?? '';
+              // Backend broadcast sends display name as 'sender' (string), not 'sender_name'
               String? senderName = data['sender_name']?.toString();
+              if (senderName == null || senderName.isEmpty || senderName == 'Unknown') {
+                if (data['sender'] is String) {
+                  senderName = data['sender'] as String;
+                }
+              }
               if (senderName == null || senderName.isEmpty || senderName == 'Unknown') {
                 // Try to get from sender object if it's a Map
                 if (data['sender'] is Map) {
@@ -1559,6 +1574,11 @@ class _ChatScreenState extends State<_ChatScreen> {
                       _groupMembers[senderId] = senderName!;
                     }
                   }
+                }
+                // Last resort: use sender_username so we never show Unknown when backend sent a username
+                if ((senderName == null || senderName.isEmpty || senderName == 'Unknown') && senderUsername.isNotEmpty) {
+                  senderName = senderUsername;
+                  if (isGroup && senderId.isNotEmpty) _groupMembers[senderId] = senderName;
                 }
               }
               final timestamp = data['timestamp']?.toString() ?? DateTime.now().toUtc().toIso8601String();
@@ -2794,7 +2814,7 @@ class _ChatScreenState extends State<_ChatScreen> {
   }
 }
 
-// Group Info Dialog (Student portal - creator can edit/add/remove; participants view only)
+// Group Info Dialog (Student portal - creator can edit/add/remove; participants read-only)
 class GroupInfoDialog extends StatefulWidget {
   final String groupId;
   final String groupName;
@@ -2817,6 +2837,7 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
   bool _isLoading = true;
   List<Map<String, dynamic>> _members = [];
   String _currentName = '';
+  String? _createdBy;
   bool _isCreator = false;
 
   @override
@@ -2830,10 +2851,12 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
     setState(() => _isLoading = true);
     try {
       final data = await api.ApiService.getGroupMembers(widget.groupId);
-      if (data.isNotEmpty) {
+      if (data is Map && data.isNotEmpty) {
+        final membersList = data['members'] as List? ?? [];
         setState(() {
-          _members = List<Map<String, dynamic>>.from(data['members'] ?? []);
+          _members = List<Map<String, dynamic>>.from(membersList);
           _currentName = data['group_name']?.toString() ?? _currentName;
+          _createdBy = data['created_by']?.toString();
           _isCreator = data['is_creator'] == true;
         });
         final latestName = data['group_name']?.toString() ?? _currentName;
@@ -2844,6 +2867,16 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
     } finally {
       setState(() => _isLoading = false);
     }
+  }
+
+  /// Build display name like teacher portal: first_name + last_name, then full_name, then username.
+  String _memberDisplayName(Map<String, dynamic> member) {
+    final fn = member['first_name']?.toString()?.trim() ?? '';
+    final ln = member['last_name']?.toString()?.trim() ?? '';
+    if (fn.isNotEmpty || ln.isNotEmpty) return '$fn $ln'.trim();
+    final full = member['full_name']?.toString()?.trim() ?? '';
+    if (full.isNotEmpty) return full;
+    return member['username']?.toString()?.trim() ?? '?';
   }
 
   String _memberSubtext(Map<String, dynamic> member) {
@@ -2945,7 +2978,7 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
               child: SingleChildScrollView(
                 child: Column(
                   children: [
-                    // Group name: creator can tap to edit; participants view only
+                    // Group name: creator can tap to edit; participants read-only (no tap)
                     GestureDetector(
                       onTap: _isCreator ? _editName : null,
                       child: Container(
@@ -2979,6 +3012,25 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
                         onTap: _addParticipants,
                       ),
                     ],
+                    if (_createdBy != null && _createdBy!.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.blue[50],
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.blue[200]!),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.person, color: Colors.blue[700], size: 20),
+                            const SizedBox(width: 8),
+                            Text('Created by: ', style: TextStyle(fontSize: 14, color: Colors.grey[700], fontWeight: FontWeight.w500)),
+                            Expanded(child: Text(_createdBy!, style: TextStyle(fontSize: 14, color: Colors.blue[700], fontWeight: FontWeight.bold))),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     const Align(alignment: Alignment.centerLeft, child: Text('Participants', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF667eea)))),
                     const SizedBox(height: 8),
@@ -2991,7 +3043,7 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
                             itemBuilder: (context, index) {
                               final member = _members[index];
                               final uid = member['user_id']?.toString() ?? '';
-                              final name = member['full_name']?.toString() ?? member['username'] ?? '?';
+                              final name = _memberDisplayName(member);
                               // Students: Class & Section; Teachers: Subject
                               final sub = _memberSubtext(member);
                               final canRemove = _isCreator && uid != widget.currentUserId;

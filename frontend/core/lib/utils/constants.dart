@@ -53,6 +53,14 @@ class AppConstants {
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ];
 
+  // Layout breakpoints (for responsive UI: mobile, tablet, desktop)
+  static const double kMobileBreakpoint = 600;
+  static const double kTabletBreakpoint = 900;
+  static const double kDesktopBreakpoint = 1200;
+  static const double kSidebarWidth = 280;
+  static const double kDialogMaxWidth = 820;
+  static const double kDialogMaxHeight = 750;
+
   // Colors (if needed for consistency)
   static const int primaryColorValue = 0xFF667EEA;
   static const int secondaryColorValue = 0xFF764BA2;

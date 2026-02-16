@@ -52,6 +52,8 @@ dependencies:
   # Main login package for navigation
   main_login:
     path: ../../main_login
+  core:
+    path: ../../core
   firebase_core: ^3.8.1
   firebase_messaging: ^15.1.5
 

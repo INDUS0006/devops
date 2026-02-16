@@ -11,7 +11,6 @@ router = DefaultRouter()
 router.register(r'classes', views.ClassViewSet, basename='class')
 router.register(r'class-students', views.ClassStudentViewSet, basename='classstudent')
 router.register(r'attendance', views.AttendanceViewSet, basename='attendance')
-router.register(r'assignments', views.AssignmentViewSet, basename='assignment')
 router.register(r'exams', views.ExamViewSet, basename='exam')
 router.register(r'grades', views.GradeViewSet, basename='grade')
 router.register(r'timetable', views.TimetableViewSet, basename='timetable')
@@ -28,6 +27,8 @@ urlpatterns = [
     path('chat-history/', views.teacher_chat_history, name='teacher-chat-history'),
     path('school-details/', views.school_details, name='school-details'),
     path('dashboard-stats/', views.dashboard_stats, name='dashboard-stats'),
+    path('attendance-calendar-dates/', views.attendance_calendar_dates, name='attendance-calendar-dates'),
+    path('attendance-summary/', views.attendance_summary, name='attendance-summary'),
     path('timetables/template/', views.TimetableTemplateView.as_view(), name='timetable-template'),
     path('timetables/import/', views.TimetableImportView.as_view(), name='timetable-import'),
 ]

@@ -78,17 +78,34 @@ class _StudentFeesPageState extends State<StudentFeesPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  /// Build full URL for receipt (relative paths use same server as API).
+  String _fullReceiptUrl(String receiptUrl) {
+    if (receiptUrl.startsWith('http')) return receiptUrl;
+    final String base = ApiService.baseUrl.replaceFirst(RegExp(r'/api$'), '');
+    final String separator = receiptUrl.startsWith('/') ? '' : '/';
+    return '$base$separator$receiptUrl';
+  }
+
+  /// Open receipt in browser / external viewer (View button).
+  Future<void> _viewReceipt(String receiptUrl) async {
+    try {
+      final fullUrl = _fullReceiptUrl(receiptUrl);
+      final uri = Uri.parse(fullUrl);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } else {
+        _showMsg('Cannot open receipt');
+      }
+    } catch (e) {
+      _showMsg('Error opening receipt: $e');
+    }
+  }
+
+  /// Save receipt file to device (Download button).
   Future<void> _downloadReceipt(String receiptUrl) async {
     try {
-      // Build full URL if it's a relative path
-      String fullUrl = receiptUrl;
-      if (!receiptUrl.startsWith('http')) {
-        // Assuming the receipt is stored on the same server
-        final String separator = receiptUrl.startsWith('/') ? '' : '/';
-        fullUrl = 'http://localhost:8000$separator$receiptUrl';
-      }
-      
-      // Extract filename
+      final fullUrl = _fullReceiptUrl(receiptUrl);
+
       String fileName = 'receipt.pdf';
       try {
         final uri = Uri.parse(fullUrl);
@@ -96,11 +113,9 @@ class _StudentFeesPageState extends State<StudentFeesPage> {
         if (fileName.isEmpty) fileName = 'receipt.pdf';
       } catch (_) {}
 
-      // Use the download service
       _showMsg('Starting download...');
       await DownloadService.downloadFile(fullUrl, fileName);
       _showMsg('Download started successfully');
-      
     } catch (e) {
       _showMsg('Error downloading receipt: $e');
     }
@@ -289,12 +304,12 @@ class _StudentFeesPageState extends State<StudentFeesPage> {
                       Expanded(
                         child: OutlinedButton.icon(
                           onPressed: () {
-                             final receiptUrl = item['receipt_image'] ?? item['receipt_link'];
-                             if (receiptUrl != null) {
-                               _downloadReceipt(receiptUrl);
-                             } else {
-                               _showMsg('No receipt available to view');
-                             }
+                            final receiptUrl = item['receipt_image'] ?? item['receipt_link'];
+                            if (receiptUrl != null) {
+                              _viewReceipt(receiptUrl);
+                            } else {
+                              _showMsg('No receipt available to view');
+                            }
                           },
                           icon: const Icon(Icons.visibility),
                           label: const Text('View'),
@@ -401,13 +416,15 @@ class _StudentFeesPageState extends State<StudentFeesPage> {
           title: const Text("Fees & Payments 💰", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           backgroundColor: const Color(0xff667eea),
         ),
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(_error!, style: const TextStyle(color: Colors.red)),
-              ElevatedButton(onPressed: _loadFeesData, child: const Text("Retry")),
-            ],
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(_error!, style: const TextStyle(color: Colors.red)),
+                ElevatedButton(onPressed: _loadFeesData, child: const Text("Retry")),
+              ],
+            ),
           ),
         ),
       );
@@ -443,20 +460,11 @@ class _StudentFeesPageState extends State<StudentFeesPage> {
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: _loadFeesData,
-          ),
-          IconButton(
-            icon: const Icon(Icons.person, color: Colors.white),
-            onPressed: () => _showMsg("User Profile (Simulated)"),
-          ),
-        ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _loadFeesData,
-        child: SingleChildScrollView(
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _loadFeesData,
+          child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -485,6 +493,7 @@ class _StudentFeesPageState extends State<StudentFeesPage> {
               const SizedBox(height: 30),
             ],
           ),
+        ),
         ),
       ),
     );

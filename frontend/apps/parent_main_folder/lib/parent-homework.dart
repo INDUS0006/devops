@@ -106,7 +106,10 @@ class HomeworkApp extends StatelessWidget {
 
 // --- Dashboard Screen ---
 class HomeworkDashboardScreen extends StatefulWidget {
-  const HomeworkDashboardScreen({super.key});
+  /// When false, only the body is built (for embedding in tabs).
+  final bool showAppBar;
+
+  const HomeworkDashboardScreen({super.key, this.showAppBar = true});
 
   @override
   State<HomeworkDashboardScreen> createState() =>
@@ -307,60 +310,58 @@ class _HomeworkDashboardScreenState extends State<HomeworkDashboardScreen> {
   Widget build(BuildContext context) {
     final filtered = filteredHomework;
 
+    final body = Column(
+      children: [
+        _buildStatsOverview(),
+        _buildFilterButtons(),
+        Expanded(
+          child: filtered.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.assignment_outlined,
+                        size: 80,
+                        color: Colors.grey.shade400,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'No homework found',
+                        style: TextStyle(
+                          fontSize: 18,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: _loadHomework,
+                        child: const Text('Refresh'),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final homework = filtered[index];
+                    return _buildHomeworkCard(homework);
+                  },
+                ),
+        ),
+      ],
+    );
+
+    if (!widget.showAppBar) return body;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Homework Management'),
         backgroundColor: const Color(0xFF667eea),
         elevation: 0,
       ),
-      body: Column(
-        children: [
-          // Filter Section Removed
-        
-          // Stats Overview
-          _buildStatsOverview(),
-
-          // Homework List
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.assignment_outlined,
-                          size: 80,
-                          color: Colors.grey.shade400,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'No homework found',
-                          style: TextStyle(
-                            fontSize: 18,
-                            color: Colors.grey.shade600,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                         // Debug Info Button (Hidden in prod, useful now)
-                        TextButton(
-                          onPressed: _loadHomework,
-                          child: const Text('Refresh'),
-                        ),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final homework = filtered[index];
-                      return _buildHomeworkCard(homework);
-                    },
-                  ),
-          ),
-        ],
-      ),
-
+      body: body,
     );
   }
 
@@ -615,6 +616,34 @@ class _HomeworkDashboardScreenState extends State<HomeworkDashboardScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildFilterButtons() {
+    const options = ['All', 'Pending', 'Completed'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Row(
+        children: options.map((option) {
+          final isSelected = _filterStatus == option;
+          return Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: FilterChip(
+              label: Text(option),
+              selected: isSelected,
+              onSelected: (selected) {
+                if (selected) setState(() => _filterStatus = option);
+              },
+              selectedColor: const Color(0xFF667eea).withValues(alpha: 0.3),
+              checkmarkColor: const Color(0xFF667eea),
+              labelStyle: TextStyle(
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                color: isSelected ? const Color(0xFF667eea) : Colors.grey.shade700,
+              ),
+            ),
+          );
+        }).toList(),
       ),
     );
   }

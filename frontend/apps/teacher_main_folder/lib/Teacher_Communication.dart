@@ -649,7 +649,8 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
                                msg['message']?.toString() ?? '';
             
             final senderName = msg['sender_name']?.toString() ?? 
-                               (sender != null ? '${sender['first_name'] ?? ''} ${sender['last_name'] ?? ''}'.trim() : null);
+                               (sender != null ? '${sender['first_name'] ?? ''} ${sender['last_name'] ?? ''}'.trim() : null) ??
+                               (sender != null ? sender['username']?.toString() : null);
 
             return ChatMessage(
               id: msg['message_id']?.toString() ?? 
@@ -660,11 +661,15 @@ class _TeacherCommunicationScreenState extends State<TeacherCommunicationScreen>
               senderName: senderName,
               isSent: isSent,
               timestamp: msg['created_at'] as String? ?? DateTime.now().toUtc().toIso8601String(),
+              isRead: msg['is_read'] == true,
+              isEdited: msg['is_edited'] == true,
+              isDeleted: msg['is_deleted'] == true,
               attachmentUrl: msg['attachment_url']?.toString(),
               attachmentName: msg['attachment_name']?.toString(),
               repliedToId: msg['replied_to_id']?.toString() ?? msg['replied_to']?.toString(),
               repliedToSenderName: msg['replied_to_sender_name']?.toString(), // Parse updated field
               repliedToText: msg['replied_to_text']?.toString(),             // Parse updated field
+              messageType: msg['message_type']?.toString() ?? 'text',
             );
           }).toList();
         });
@@ -3011,13 +3016,26 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
   }
 
   Future<void> _fetchMembers() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final data = await api.ApiService.getGroupDetails(widget.groupId);
-      if (data != null) {
+      if (!mounted) return;
+      if (data != null && data.isNotEmpty) {
+        // Backend returns 'members' as list of member objects; support alternate keys
+        final rawList = data['members'] ?? data['member_list'] ?? data['users'];
+        List<Map<String, dynamic>> membersList = [];
+        if (rawList is List && rawList.isNotEmpty) {
+          for (final e in rawList) {
+            if (e is Map<String, dynamic>) {
+              membersList.add(e);
+            } else if (e is Map) {
+              membersList.add(Map<String, dynamic>.from(e));
+            }
+          }
+        }
         setState(() {
-          final membersList = data['members'] as List? ?? [];
-          _members = List<Map<String, dynamic>>.from(membersList);
+          _members = membersList;
           final nameFromApi = data['group_name']?.toString();
           if (nameFromApi != null && nameFromApi.isNotEmpty) _currentName = nameFromApi;
           _createdBy = data['created_by']?.toString();
@@ -3025,11 +3043,14 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
         });
         final latestName = data['group_name']?.toString() ?? _currentName;
         if (latestName.isNotEmpty) widget.onNameUpdated(latestName);
+      } else {
+        setState(() => _members = []);
       }
     } catch (e) {
       debugPrint('Error fetching group details: $e');
+      if (mounted) setState(() => _members = []);
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -3376,7 +3397,26 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
                             padding: EdgeInsets.all(20.0),
                             child: Center(child: CircularProgressIndicator()),
                           )
-                        : ListView.builder(
+                        : _members.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.all(20.0),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Could not load participants',
+                                      style: TextStyle(color: Colors.grey[600], fontSize: 14),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    TextButton.icon(
+                                      onPressed: _fetchMembers,
+                                      icon: const Icon(Icons.refresh, size: 20),
+                                      label: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : ListView.builder(
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
                             itemCount: _members.length,
@@ -3438,7 +3478,7 @@ class _GroupInfoDialogState extends State<GroupInfoDialog> {
                                    subColor = Colors.blue[700];
                                 }
                               
-                              final userId = member['user_id'].toString();
+                              final userId = member['user_id']?.toString() ?? '';
                               
                               return ListTile(
                                 leading: CircleAvatar(
@@ -3809,7 +3849,8 @@ class _ChatScreenState extends State<_ChatScreen> {
             final messageId = msg['message_id']?.toString() ?? msg['id']?.toString() ?? DateTime.now().toUtc().millisecondsSinceEpoch.toString();
             
             final senderName = msg['sender_name']?.toString() ?? 
-                               (sender != null ? '${sender['first_name'] ?? ''} ${sender['last_name'] ?? ''}'.trim() : null);
+                               (sender != null ? '${sender['first_name'] ?? ''} ${sender['last_name'] ?? ''}'.trim() : null) ??
+                               (sender != null ? sender['username']?.toString() : null);
             
             return ChatMessage(
               id: messageId,
@@ -3819,6 +3860,8 @@ class _ChatScreenState extends State<_ChatScreen> {
               isSent: isSent,
               timestamp: msg['created_at'] as String? ?? DateTime.now().toUtc().toIso8601String(),
               isRead: msg['is_read'] == true,
+              isEdited: msg['is_edited'] == true,
+              isDeleted: msg['is_deleted'] == true,
               attachmentUrl: msg['attachment_url']?.toString(),
               attachmentName: msg['attachment_name']?.toString(),
               repliedToId: msg['replied_to_id']?.toString(),

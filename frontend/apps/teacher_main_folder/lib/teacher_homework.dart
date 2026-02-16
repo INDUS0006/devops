@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import 'services/api_service.dart' as api;
 
 void main() {
@@ -375,6 +377,7 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
   late TextEditingController _titleController;
   late TextEditingController _subjectController;
   late TextEditingController _descriptionController;
+  late TextEditingController _sectionController;
   String? _assignedDate;
   String? _dueDate;
   String? _priority;
@@ -397,18 +400,29 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
     _selectedClassId = widget.homework?.classId;
     
     // Pre-populate name and section if editing
+    String? sectionText;
     if (widget.homework != null && widget.homework!.className.contains('-')) {
       final parts = widget.homework!.className.split('-');
       if (parts.length >= 2) {
         _selectedClassName = parts[0].trim();
         _selectedSection = parts[1].trim();
+        sectionText = _selectedSection;
       }
     }
+    _sectionController = TextEditingController(text: sectionText ?? '');
 
     _loadClasses();
   }
 
+  @override
+  void dispose() {
+    _sectionController.dispose();
+    super.dispose();
+  }
+
   void _updateSelectedClassId() {
+    final sec = _sectionController.text.trim();
+    _selectedSection = sec.isEmpty ? null : sec;
     if (_selectedClassName != null && _selectedSection != null) {
       try {
         // Try to find a match in the loaded classes
@@ -577,7 +591,8 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _subjectController,
-                textCapitalization: TextCapitalization.words,
+                textCapitalization: TextCapitalization.none,
+                inputFormatters: [CapitalizeWordsInputFormatter()],
                 decoration: InputDecoration(
                   label: RichText(
                     text: const TextSpan(
@@ -632,7 +647,10 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: DropdownButtonFormField<String>(
+                    child: TextFormField(
+                      controller: _sectionController,
+                      textCapitalization: TextCapitalization.none,
+                      inputFormatters: [FirstLetterUpperCaseFormatter()],
                       decoration: InputDecoration(
                         label: RichText(
                           text: const TextSpan(
@@ -646,18 +664,13 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
                             ],
                           ),
                         ),
+                        hintText: 'e.g. A, B',
                         border: const OutlineInputBorder(),
                       ),
-                      value: _selectedSection,
-                      items: ['A', 'B', 'C', 'D']
-                          .map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                      onChanged: (val) {
-                        setState(() {
-                          _selectedSection = val;
-                          _updateSelectedClassId();
-                        });
+                      onChanged: (_) {
+                        setState(() => _updateSelectedClassId());
                       },
-                      validator: (v) => v == null ? 'Select Section' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Select Section' : null,
                     ),
                   ),
                 ],

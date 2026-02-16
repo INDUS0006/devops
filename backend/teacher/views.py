@@ -7,6 +7,8 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from management_admin.models import Examination_management
 try:
     import pandas as pd
 except ImportError:
@@ -39,7 +41,8 @@ from management_admin.models import Teacher, Student
 from management_admin.serializers import TeacherSerializer, StudentSerializer
 from student_parent.models import Communication
 from student_parent.serializers import CommunicationSerializer
-from django.db.models import Q, Avg
+from django.db.models import Q, Avg, Count
+from datetime import timedelta
 
 
 class ClassViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
@@ -56,18 +59,23 @@ class ClassViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
 
     
     def get_queryset(self):
-        """Filter classes by current teacher"""
+        """Filter classes by current teacher (and by name/section when provided for project form lookup)."""
         user = self.request.user
         try:
             teacher = Teacher.objects.get(user=user)
-             # Return all classes for the school, not just assigned classes
             if teacher.school_id:
-                return Class.objects.filter(school_id=teacher.school_id)
-            return Class.objects.filter(teacher=teacher)
+                qs = Class.objects.filter(school_id=teacher.school_id)
+            else:
+                qs = Class.objects.filter(teacher=teacher)
+            name = (self.request.query_params.get('name') or '').strip()
+            section = (self.request.query_params.get('section') or '').strip()
+            if name:
+                qs = qs.filter(name__iexact=name)
+            if section:
+                qs = qs.filter(section__iexact=section)
+            return qs.order_by('name', 'section')
         except Teacher.DoesNotExist:
             return Class.objects.none()
-        """Filter classes by current teacher or school_id"""
-        return Class.objects.all()
 
 
 class ClassStudentViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
@@ -205,7 +213,139 @@ class ClassStudentViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             })
         print(f"DEBUG_RESULTS: Returning {len(data)} results")
         return Response(data)
-    
+
+    @action(detail=False, methods=['get'], url_path='class_summary')
+    def class_summary(self, request):
+        """
+        For a given class (class_obj id) or teacher's assigned class (use_my_class=1),
+        return total students, class average attendance, and per-student attendance (monthly, half-yearly, yearly).
+        """
+        from django.utils import timezone as tz
+        school_id = self.get_school_id()
+        use_my_class = request.query_params.get('use_my_class', '').lower() in ('1', 'true', 'yes')
+        cls = None
+        if use_my_class:
+            try:
+                teacher = Teacher.objects.get(user=request.user)
+                tc = (teacher.class_teacher_class or '').strip()
+                ts = (teacher.class_teacher_section or '').strip()
+                if tc or ts:
+                    sid = school_id or getattr(teacher, 'school_id', None)
+                    q = Class.objects.filter(school_id=sid) if sid else Class.objects.all()
+                    if tc:
+                        short = tc.replace('Class ', '').strip()
+                        q = q.filter(
+                            Q(name__iexact=tc) |
+                            Q(name__iexact=f'Class {tc}') |
+                            Q(name__iexact=short) |
+                            Q(name__iexact=f'Class {short}')
+                        )
+                    if ts:
+                        q = q.filter(Q(section__iexact=ts) | Q(section__iexact=f'Section {ts}'))
+                    cls = q.first()
+            except Teacher.DoesNotExist:
+                pass
+        if cls is None:
+            class_obj_id = request.query_params.get('class_obj')
+            if not class_obj_id:
+                return Response({'error': 'class_obj is required, or use_my_class=1 for assigned class'}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                cls = Class.objects.get(pk=class_obj_id)
+            except Class.DoesNotExist:
+                return Response({'error': 'Class not found'}, status=status.HTTP_404_NOT_FOUND)
+        if school_id and cls.school_id != school_id:
+            return Response({'error': 'Class not in your school'}, status=status.HTTP_403_FORBIDDEN)
+        today = tz.now().date()
+        month_start = today - timedelta(days=30)
+        half_start = today - timedelta(days=180)
+        year_start = today - timedelta(days=365)
+        # Students in this class: first try ClassStudent; if none, fallback to Student.applying_class + section (same as attendance)
+        class_students = ClassStudent.objects.filter(class_obj=cls).select_related('student')
+        student_ids = [cs.student_id for cs in class_students]
+        students = Student.objects.filter(pk__in=student_ids) if student_ids else Student.objects.none()
+        if students.count() == 0:
+            class_name = cls.name or ''
+            section = cls.section or ''
+            student_query = Q(applying_class__iexact=class_name)
+            if 'Class ' in class_name:
+                short_name = class_name.replace('Class ', '').strip()
+                student_query |= Q(applying_class__iexact=short_name)
+            elif class_name.isdigit():
+                student_query |= Q(applying_class__iexact=f'Class {class_name}')
+            students = Student.objects.filter(student_query)
+            if section:
+                students = students.filter(
+                    Q(section__iexact=section) | Q(section__iexact=f'Section {section}')
+                )
+            # Student has ForeignKey(school); filter by related School.school_id (string)
+            if school_id:
+                students = students.filter(school__school_id=school_id)
+        total_students = students.count()
+        if total_students == 0:
+            return Response({
+                'total_students': 0,
+                'class_average_attendance': 0.0,
+                'class_name': getattr(cls, 'name', None) or '',
+                'section': getattr(cls, 'section', None) or '',
+                'students': [],
+            })
+        # Attendance for this class in the three periods
+        att_month = Attendance.objects.filter(class_obj=cls, date__gte=month_start, date__lte=today)
+        att_half = Attendance.objects.filter(class_obj=cls, date__gte=half_start, date__lte=today)
+        att_year = Attendance.objects.filter(class_obj=cls, date__gte=year_start, date__lte=today)
+        def pct(present_count, total_count):
+            if total_count == 0:
+                return 0.0
+            return round(100.0 * present_count / total_count, 1)
+        students_data = []
+        total_present_month = 0
+        total_count_month = 0
+        total_present_half = 0
+        total_count_half = 0
+        total_present_year = 0
+        total_count_year = 0
+        for student in students:
+            s_month = att_month.filter(student=student)
+            s_half = att_half.filter(student=student)
+            s_year = att_year.filter(student=student)
+            c_month = s_month.count()
+            c_half = s_half.count()
+            c_year = s_year.count()
+            p_month = s_month.filter(status='present').count()
+            p_half = s_half.filter(status='present').count()
+            p_year = s_year.filter(status='present').count()
+            # Optional: count 'late' as present for attendance %
+            p_month += s_month.filter(status='late').count()
+            p_half += s_half.filter(status='late').count()
+            p_year += s_year.filter(status='late').count()
+            total_present_month += p_month
+            total_count_month += c_month
+            total_present_half += p_half
+            total_count_half += c_half
+            total_present_year += p_year
+            total_count_year += c_year
+            students_data.append({
+                'id': student.pk,
+                'student_id': getattr(student, 'student_id', None) or student.admission_number or str(student.pk),
+                'name': student.student_name,
+                'attendance_monthly_pct': pct(p_month, c_month),
+                'attendance_half_yearly_pct': pct(p_half, c_half),
+                'attendance_yearly_pct': pct(p_year, c_year),
+            })
+        class_avg_month = pct(total_present_month, total_count_month) if total_count_month else 0.0
+        class_avg_half = pct(total_present_half, total_count_half) if total_count_half else 0.0
+        class_avg_year = pct(total_present_year, total_count_year) if total_count_year else 0.0
+        class_average_attendance = round((class_avg_month + class_avg_half + class_avg_year) / 3.0, 1)
+        if (total_count_month + total_count_half + total_count_year) == 0:
+            class_average_attendance = 0.0
+        return Response({
+            'total_students': total_students,
+            'class_average_attendance': class_average_attendance,
+            'class_name': getattr(cls, 'name', None) or '',
+            'section': getattr(cls, 'section', None) or '',
+            'students': students_data,
+        })
+
     def get_queryset(self):
         # Force reload
         """Filter class students by teacher's school"""
@@ -251,36 +391,13 @@ class AttendanceViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         section = request.query_params.get('section', '').strip()
         date_str = request.query_params.get('date')
         
-        # 1. Get Teacher Profile FIRST to check permissions
+        # 1. Get Teacher Profile (any teacher can mark attendance for any class/section in their school)
         user = request.user
         teacher = Teacher.objects.filter(user=user).first()
         if not teacher:
             return Response({'error': 'Teacher profile not found'}, status=status.HTTP_404_NOT_FOUND)
 
-        # 2. Enforce Assignment for Class Teachers
-        # If teacher is assigned a specific class/section, VALIDATE they are requesting it.
-        # Don't silently switch it, as that confuses the user if they selected Class 6.
-        if teacher.is_class_teacher and teacher.class_teacher_class and teacher.class_teacher_section:
-            assigned_class = teacher.class_teacher_class
-            assigned_section = teacher.class_teacher_section
-            
-            # If params are provided, check if they match
-            if class_name and class_name != assigned_class:
-                return Response(
-                    {'error': f'You are only authorized to view {assigned_class} - {assigned_section}'},
-                    status=status.HTTP_403_FORBIDDEN
-                )
-            if section and section != assigned_section:
-                return Response(
-                    {'error': f'You are only authorized to view {assigned_class} - {assigned_section}'},
-                    status=status.HTTP_403_FORBIDDEN 
-                )
-                
-            # If params missing, default to assigned (convenience)
-            if not class_name: class_name = assigned_class
-            if not section: section = assigned_section
-        
-        # 3. Check if we have valid params
+        # 2. Require class and section
         if not class_name or not section:
             return Response(
                 {'error': 'class_name and section are required'},
@@ -368,11 +485,13 @@ class AttendanceViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             
             # 3. Fetch existing attendance for the date
             attendance_map = {}
+            session_marked_at = None
+            session_marked_by_name = None
             if date_str:
                 attendances = Attendance.objects.filter(
                     class_obj=class_obj,
                     date=date_str
-                )
+                ).order_by('created_at')
                 for att in attendances:
                     attendance_map[att.student_id] = {
                         'status': att.status,
@@ -380,32 +499,47 @@ class AttendanceViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                         'remarks': att.remarks,
                         'created_at': att.created_at.isoformat() if att.created_at else None
                     }
-            
-            # 4. Construct Response
+                    if session_marked_at is None and att.created_at:
+                        session_marked_at = att.created_at
+                        session_marked_by_name = (att.teacher_name or (att.marked_by and f"{att.marked_by.first_name or ''} {att.marked_by.last_name or ''}".strip()) or None)
+
+            # 4. One-hour edit window: can_edit if session was marked within last 1 hour
+            from datetime import timedelta
+            can_edit = True
+            if session_marked_at:
+                now = timezone.now()
+                can_edit = (now - session_marked_at) <= timedelta(hours=1)
+
+            # 5. Construct Response
             student_data = []
             for student in students:
-                # Generate a roll number if not existing (UI needs it)
+                # Prefer student_id (e.g. STUD-001) for display; fallback to admission_number or pk
+                student_id_display = getattr(student, 'student_id', None) or getattr(student, 'student_id_string', None)
+                if not student_id_display:
+                    student_id_display = student.admission_number or str(student.pk)
                 roll_no = student.admission_number or f"ROLL-{student.pk}"
-                
-                att_info = attendance_map.get(str(student.pk), {}) # pk is email/string usually
+                att_info = attendance_map.get(str(student.pk), {})
                 if not att_info:
-                    # check integer id if pk is not matching
                     att_info = attendance_map.get(student.user_id, {})
-                
+                status_val = att_info.get('status') if att_info else None
                 student_data.append({
-                    'id': student.pk, # This is the email or primary key
+                    'id': student.pk,
                     'name': student.student_name,
+                    'student_id': student_id_display,
                     'rollNo': roll_no,
                     'avatarInitials': "".join([n[0] for n in student.student_name.split()[:2]]).upper(),
-                    'status': att_info.get('status', 'present'), # Default to present
+                    'status': status_val,
                     'attendance_id': att_info.get('id'),
                     'remarks': att_info.get('remarks', ''),
                     'created_at': att_info.get('created_at')
                 })
-                
+
             return Response({
                 'class_id': class_obj.id,
-                'students': student_data
+                'students': student_data,
+                'marked_at': session_marked_at.isoformat() if session_marked_at else None,
+                'can_edit': can_edit,
+                'marked_by_teacher_name': session_marked_by_name,
             })
             
         except Exception as e:
@@ -454,20 +588,29 @@ class AttendanceViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             teacher = Teacher.objects.get(user=request.user)
             class_obj = Class.objects.get(id=class_id)
             
+            from datetime import timedelta
             created_count = 0
             updated_count = 0
-            
+            now = timezone.now()
+
             for record in records:
                 student_id = record.get('student_id')
                 status_val = record.get('status')
-                
-                # Verify student exists
+                if not status_val or status_val not in ('present', 'absent', 'late'):
+                    continue
                 try:
                     student = Student.objects.get(pk=student_id)
                 except Student.DoesNotExist:
                     continue
-                
-                # Update or Create
+
+                existing = Attendance.objects.filter(
+                    class_obj=class_obj,
+                    student=student,
+                    date=date_str
+                ).first()
+                if existing and existing.created_at:
+                    if (now - existing.created_at) > timedelta(hours=1):
+                        continue  # Past 1-hour edit window; skip update
                 obj, created = Attendance.objects.update_or_create(
                     class_obj=class_obj,
                     student=student,
@@ -482,7 +625,6 @@ class AttendanceViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                         'school_name': teacher.school_name
                     }
                 )
-                
                 if created:
                     created_count += 1
                 else:
@@ -603,8 +745,36 @@ class ExamViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         except Teacher.DoesNotExist:
             return Exam.objects.none()
 
+    def _is_slot_filled(self, class_obj, exam_date_dt, exclude_exam_id=None):
+        """Check if the same class/section/date-time slot is already used by another exam (teacher or management)."""
+        from datetime import timedelta
+        if not class_obj or not exam_date_dt:
+            return False
+        # Normalize to minute precision
+        dt = exam_date_dt.replace(second=0, microsecond=0)
+        dt_end = dt + timedelta(minutes=1)
+        # Teacher exams: same class, same datetime
+        qs = Exam.objects.filter(class_obj=class_obj, exam_date__gte=dt, exam_date__lt=dt_end)
+        if exclude_exam_id is not None:
+            qs = qs.exclude(pk=exclude_exam_id)
+        if qs.exists():
+            return True
+        # Management exams: same class, same datetime; section matches or management uses "ALL"
+        from django.db.models import Q
+        section_val = (class_obj.section or '').strip()
+        mgmt_qs = Examination_management.objects.filter(
+            Exam_Class__iexact=class_obj.name,
+            Exam_Date__gte=dt,
+            Exam_Date__lt=dt_end,
+        ).filter(Q(Exam_Section__iexact=section_val) | Q(Exam_Section__iexact='ALL'))
+        if class_obj.school_id:
+            mgmt_qs = mgmt_qs.filter(school_id=class_obj.school_id)
+        if mgmt_qs.exists():
+            return True
+        return False
+
     def create(self, request, *args, **kwargs):
-        """Override create to handle unassigned classes."""
+        """Override create to handle unassigned classes and slot conflict."""
         try:
             data = request.data.copy()
             class_id_val = data.get('class_id')
@@ -634,11 +804,51 @@ class ExamViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
 
             serializer = self.get_serializer(data=data)
             serializer.is_valid(raise_exception=True)
+            valid = serializer.validated_data
+            class_obj = valid.get('class_obj')
+            if not class_obj and data.get('class_id'):
+                try:
+                    class_obj = Class.objects.get(pk=int(data['class_id']))
+                except (Class.DoesNotExist, (ValueError, TypeError)):
+                    class_obj = None
+            exam_date_raw = valid.get('exam_date') or data.get('exam_date')
+            if class_obj and exam_date_raw:
+                try:
+                    exam_date_dt = exam_date_raw if hasattr(exam_date_raw, 'replace') else parse_datetime(str(exam_date_raw))
+                    if exam_date_dt and self._is_slot_filled(class_obj, exam_date_dt, exclude_exam_id=None):
+                        return Response(
+                            {"detail": "The slot is filled.", "code": "slot_filled"},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                except (ValueError, TypeError):
+                    pass
             self.perform_create(serializer)
             headers = self.get_success_headers(serializer.data)
             return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
         except Exception as e:
             return Response({"detail": f"Error creating exam: {str(e)}"}, status=status.HTTP_400_BAD_REQUEST)
+
+    def update(self, request, *args, **kwargs):
+        """Override update to check slot conflict (exclude current exam)."""
+        partial = kwargs.get('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        valid = serializer.validated_data
+        class_obj = valid.get('class_obj') or instance.class_obj
+        exam_date_raw = valid.get('exam_date', instance.exam_date)
+        if class_obj and exam_date_raw:
+            try:
+                exam_date_dt = exam_date_raw if hasattr(exam_date_raw, 'replace') else parse_datetime(str(exam_date_raw))
+                if exam_date_dt and self._is_slot_filled(class_obj, exam_date_dt, exclude_exam_id=instance.pk):
+                    return Response(
+                        {"detail": "The slot is filled.", "code": "slot_filled"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            except (ValueError, TypeError):
+                pass
+        self.perform_update(serializer)
+        return Response(serializer.data)
             
     def perform_create(self, serializer):
         """Create exam and corresponding assignment"""
@@ -687,6 +897,42 @@ class ExamViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         except Exception as e:
             print(f"Failed to auto-create assignment for exam {exam.id}: {e}")
 
+    @action(detail=False, methods=['get'], url_path='for_grades')
+    def for_grades(self, request):
+        """
+        Return all exams for the given class + section + exam_type in the teacher's school.
+        Used by the Grades screen so any teacher sees all subjects (e.g. Telugu, Hindi)
+        that have that exam type for that class/section, not only their own exams.
+        Query params: class_name, section, exam_type (all required).
+        """
+        class_name = (request.query_params.get('class_name') or '').strip()
+        section = (request.query_params.get('section') or '').strip()
+        exam_type = (request.query_params.get('exam_type') or '').strip()
+        if not class_name or not section or not exam_type:
+            return Response(
+                {'detail': 'class_name, section and exam_type are required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            teacher = Teacher.objects.get(user=request.user)
+        except Teacher.DoesNotExist:
+            return Response({'detail': 'Teacher profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+        school_id = getattr(teacher, 'school_id', None) or (teacher.department and teacher.department.school and teacher.department.school.school_id)
+        classes_qs = Class.objects.filter(name__iexact=class_name, section__iexact=section)
+        if school_id:
+            classes_qs = classes_qs.filter(school_id=school_id)
+        else:
+            classes_qs = classes_qs.filter(teacher=teacher)
+        class_ids = list(classes_qs.values_list('id', flat=True))
+        if not class_ids:
+            return Response([])
+        exams = Exam.objects.filter(
+            class_obj_id__in=class_ids,
+            exam_type__iexact=exam_type,
+        ).order_by('subject', 'exam_date')
+        serializer = self.get_serializer(exams, many=True)
+        return Response(serializer.data)
+
 
 class GradeViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     """ViewSet for Exam Score/Grade management - manages marks obtained on exams (not student class sections)"""
@@ -701,7 +947,9 @@ class GradeViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     def bulk_save(self, request):
         """
         Bulk save grades for a specific class/subject/exam combination.
+        If exam_id is provided, update that exam's grades (no duplicate exam created).
         """
+        exam_id = request.data.get('exam_id')
         class_name = request.data.get('class_name')
         section = request.data.get('section')
         subject = request.data.get('subject')
@@ -710,90 +958,96 @@ class GradeViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
         total_marks = request.data.get('total_marks', 100)
         grades_data = request.data.get('grades', [])
 
-        print(f"DEBUG_BULK_SAVE: class={class_name}, section={section}, subject={subject}, date={exam_date_str}")
-
-        if not all([class_name, section, subject, exam_type, exam_date_str]):
-            return Response({'error': 'All setup fields are required'}, status=status.HTTP_400_BAD_REQUEST)
+        print(f"DEBUG_BULK_SAVE: exam_id={exam_id}, class={class_name}, section={section}, subject={subject}, date={exam_date_str}")
 
         try:
             teacher = Teacher.objects.get(user=request.user)
         except Teacher.DoesNotExist:
             return Response({'error': 'Teacher profile not found'}, status=status.HTTP_404_NOT_FOUND)
 
-        # 1. Find or create Class
-        # Implement fuzzy matching for class name in save too
-        class_query = Q(name__iexact=class_name)
-        if "Class " in class_name:
-             short_name = class_name.replace("Class ", "").strip()
-             class_query |= Q(name__iexact=short_name)
-        elif class_name.isdigit():
-             full_name = f"Class {class_name}"
-             class_query |= Q(name__iexact=full_name)
-             
-        class_obj = Class.objects.filter(
-            class_query,
-            section__iexact=section,
-            school_id=teacher.school_id
-        ).first()
+        exam = None
+        exam_created = False
 
-        if not class_obj:
-            print(f"DEBUG_BULK_SAVE: Class not found, creating new: {class_name} {section}")
-            class_obj = Class.objects.create(
-                name=class_name,
-                section=section,
-                academic_year='2025-2026',
-                school_id=teacher.school_id,
-                teacher=teacher,
-                school_name=teacher.school_name
-            )
-        else:
-            print(f"DEBUG_BULK_SAVE: Found existing class ID: {class_obj.id}")
-
-        # Normalize exam type for save
-        save_exam_type = exam_type
-        if " Exam" in exam_type:
-            save_exam_type = exam_type.replace(" Exam", "").strip()
-        elif " exam" in exam_type:
-            save_exam_type = exam_type.replace(" exam", "").strip()
-
-        # 2. Find or create Exam
-        # We use __date to match only the date part of the DateTimeField
-        exam = Exam.objects.filter(
-            class_obj=class_obj,
-            subject=subject,
-            exam_type__iexact=save_exam_type,
-            exam_date__date=exam_date_str
-        ).first()
-
-        if exam:
-            # Check if grades already exist for this exam
-            if Grade.objects.filter(exam=exam).exists():
-                return Response(
-                    {'error': 'Results for this exam have already been saved.'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            
-            print(f"DEBUG_BULK_SAVE: Found existing exam ID: {exam.id} (no grades), updating...")
+        # If exam_id provided, use that exam (update existing grades — no new exam)
+        if exam_id is not None:
+            try:
+                exam = Exam.objects.get(id=exam_id, teacher=teacher)
+            except Exam.DoesNotExist:
+                exam = Exam.objects.filter(id=exam_id).first()
+                if not exam:
+                    return Response({'error': 'Exam not found.'}, status=status.HTTP_404_NOT_FOUND)
             exam.total_marks = total_marks
             exam.passing_marks = request.data.get('passing_marks', 40)
-            exam.teacher = teacher # Ensure current teacher is assigned
+            exam.teacher = teacher
             exam.save()
-            exam_created = False
+            print(f"DEBUG_BULK_SAVE: Using existing exam ID: {exam.id} (update grades)")
         else:
-            print(f"DEBUG_BULK_SAVE: Exam not found for date {exam_date_str}, creating new...")
-            exam = Exam.objects.create(
+            if not all([class_name, section, subject, exam_type, exam_date_str]):
+                return Response({'error': 'All setup fields are required'}, status=status.HTTP_400_BAD_REQUEST)
+
+            # 1. Find or create Class
+            class_query = Q(name__iexact=class_name)
+            if "Class " in class_name:
+                short_name = class_name.replace("Class ", "").strip()
+                class_query |= Q(name__iexact=short_name)
+            elif class_name.isdigit():
+                full_name = f"Class {class_name}"
+                class_query |= Q(name__iexact=full_name)
+
+            class_obj = Class.objects.filter(
+                class_query,
+                section__iexact=section,
+                school_id=teacher.school_id
+            ).first()
+
+            if not class_obj:
+                print(f"DEBUG_BULK_SAVE: Class not found, creating new: {class_name} {section}")
+                class_obj = Class.objects.create(
+                    name=class_name,
+                    section=section,
+                    academic_year='2025-2026',
+                    school_id=teacher.school_id,
+                    teacher=teacher,
+                    school_name=teacher.school_name
+                )
+            else:
+                print(f"DEBUG_BULK_SAVE: Found existing class ID: {class_obj.id}")
+
+            save_exam_type = exam_type
+            if " Exam" in exam_type:
+                save_exam_type = exam_type.replace(" Exam", "").strip()
+            elif " exam" in exam_type:
+                save_exam_type = exam_type.replace(" exam", "").strip()
+
+            # 2. Find or create Exam
+            exam = Exam.objects.filter(
                 class_obj=class_obj,
                 subject=subject,
-                exam_type=save_exam_type,
-                exam_date=exam_date_str,
-                title=f"{exam_type} - {subject}",
-                teacher=teacher,
-                total_marks=total_marks,
-                passing_marks=request.data.get('passing_marks', 40),
-                school_id=teacher.school_id,
-                school_name=teacher.school_name
-            )
-            exam_created = True
+                exam_type__iexact=save_exam_type,
+                exam_date__date=exam_date_str
+            ).first()
+
+            if exam:
+                print(f"DEBUG_BULK_SAVE: Found existing exam ID: {exam.id}, updating grades")
+                exam.total_marks = total_marks
+                exam.passing_marks = request.data.get('passing_marks', 40)
+                exam.teacher = teacher
+                exam.save()
+            else:
+                print(f"DEBUG_BULK_SAVE: Exam not found for date {exam_date_str}, creating new...")
+                exam = Exam.objects.create(
+                    class_obj=class_obj,
+                    subject=subject,
+                    exam_type=save_exam_type,
+                    exam_date=exam_date_str,
+                    title=f"{exam_type} - {subject}",
+                    teacher=teacher,
+                    total_marks=total_marks,
+                    passing_marks=request.data.get('passing_marks', 40),
+                    school_id=teacher.school_id,
+                    school_name=teacher.school_name
+                )
+                exam_created = True
 
         # 3. Save Grades
         saved_count = 0
@@ -917,14 +1171,35 @@ class StudyMaterialViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
     ordering = ['-created_at']
     
     def get_queryset(self):
-        """Filter study materials by current school"""
-        # Return all materials; SchoolFilterMixin automatically filters by school_id
-        return StudyMaterial.objects.all()
+        """Show only study materials uploaded by the current teacher (teacher portal)."""
+        user = self.request.user
+        try:
+            teacher = Teacher.objects.get(user=user)
+            return StudyMaterial.objects.filter(teacher=teacher)
+        except Teacher.DoesNotExist:
+            return StudyMaterial.objects.none()
 
     def create(self, request, *args, **kwargs):
-        """Override create to handle unassigned classes."""
+        """Override create to handle unassigned classes. PDF only, max 40 MB."""
         try:
-            data = request.data.copy()
+            # Validate file: PDF only, max 40 MB
+            file_obj = request.FILES.get('file')
+            if file_obj:
+                size_mb = file_obj.size / (1024 * 1024)
+                if size_mb > 40:
+                    return Response(
+                        {'detail': 'File size must not exceed 40 MB.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                name = (file_obj.name or '').lower()
+                if not name.endswith('.pdf'):
+                    return Response(
+                        {'detail': 'Only PDF files are allowed for study materials.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            # Build a mutable dict without request.data.copy() so we don't deepcopy
+            # file objects (BufferedRandom), which causes "cannot pickle 'BufferedRandom'"
+            data = {k: request.data.get(k) for k in request.data}
             print(f"DEBUG: StudyMaterial.create called with data: {data}")
             
             # Handle unassigned classes
@@ -1028,7 +1303,7 @@ class StudyMaterialViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
 
 
 class ProjectViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
-    """ViewSet for Project management"""
+    """ViewSet for Project management. Form fields: title, description, subject, due_date, class_id."""
     queryset = Project.objects.all()
     serializer_class = ProjectSerializer
     permission_classes = [IsAuthenticated, IsTeacher]
@@ -1048,13 +1323,21 @@ class ProjectViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             return Project.objects.none()
 
     def create(self, request, *args, **kwargs):
-        """Override create to handle unassigned classes."""
+        """Create project. Accepts title, description, subject, due_date, class_id (or subject parsed to class/section)."""
         try:
             data = request.data.copy()
             class_id_val = data.get('class_id')
             target_class = data.get('target_class') or data.get('class_name')
             target_section = data.get('target_section') or data.get('section')
-            
+            if not target_class and not target_section:
+                subject = (data.get('subject') or '').strip()
+                if subject and subject != 'General':
+                    parts = subject.rsplit(maxsplit=1)
+                    if len(parts) == 2:
+                        target_class, target_section = parts[0], parts[1]
+                        data['target_class'] = target_class
+                        data['target_section'] = target_section
+
             if (not class_id_val or class_id_val == 'null' or class_id_val == '') and target_class and target_section:
                 try:
                     teacher = Teacher.objects.filter(user=request.user).first()
@@ -1330,32 +1613,49 @@ class HomeworkViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
             raise ValidationError({"detail": f"Error saving homework: {str(e)}"})
 
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def teacher_profile(request):
-    """Get current logged-in teacher's profile"""
-    # First try to find by user relationship (use first() since ForeignKey allows multiple)
+def _get_teacher_for_request(request):
+    """Resolve Teacher for the current user (used by GET and PATCH)."""
     teacher = Teacher.objects.filter(user=request.user).first()
-    
     if teacher:
-        serializer = TeacherSerializer(teacher, context={'request': request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
-    
-    # If not found by user, try to find by email
+        return teacher
     if request.user.email:
         teacher = Teacher.objects.filter(email=request.user.email).first()
         if teacher:
-            # Auto-link the user if not already linked
             if not teacher.user:
                 teacher.user = request.user
                 teacher.save()
-            serializer = TeacherSerializer(teacher, context={'request': request})
-            return Response(serializer.data, status=status.HTTP_200_OK)
-    
-    return Response(
-        {'error': 'Teacher profile not found for this user'},
-        status=status.HTTP_404_NOT_FOUND
-    )
+            return teacher
+    return None
+
+
+@api_view(['GET', 'PATCH'])
+@permission_classes([IsAuthenticated])
+def teacher_profile(request):
+    """Get or update current logged-in teacher's profile. PATCH accepts profile_photo (file) to sync with management."""
+    teacher = _get_teacher_for_request(request)
+    if not teacher:
+        return Response(
+            {'error': 'Teacher profile not found for this user'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    if request.method == 'PATCH':
+        profile_photo_file = request.FILES.get('profile_photo')
+        if profile_photo_file:
+            from django.core.files.storage import default_storage
+            import os
+            file_ext = os.path.splitext(profile_photo_file.name)[1] or '.jpg'
+            timestamp = timezone.now().strftime('%Y%m%d_%H%M%S')
+            filename = f'profile_photos/{timestamp}_{profile_photo_file.name}'
+            saved_path = default_storage.save(filename, profile_photo_file)
+            profile_photo_url = default_storage.url(saved_path)
+            teacher.profile_photo = profile_photo_url
+            teacher.save(update_fields=['profile_photo', 'updated_at'])
+        serializer = TeacherSerializer(teacher, context={'request': request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    serializer = TeacherSerializer(teacher, context={'request': request})
+    return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
@@ -1519,7 +1819,17 @@ def dashboard_stats(request):
                 'subjects': list(subjects) if subjects else ['General']
             })
             
-        # 7. Other metrics for mock parity
+        # 7. Average grade (from Grade model for this teacher's exams)
+        grades_agg = Grade.objects.filter(exam__teacher=teacher).aggregate(avg=Avg('marks_obtained'))
+        avg_grade_str = "N/A"
+        if grades_agg.get('avg') is not None:
+            avg_grade_str = f"{round(float(grades_agg['avg']), 1)}"
+        
+        # 7b. Pending grades: exams that have no grades entered yet
+        exams_with_grades = Grade.objects.filter(exam__teacher=teacher).values_list('exam_id', flat=True).distinct()
+        pending_grades_count = Exam.objects.filter(teacher=teacher).exclude(id__in=exams_with_grades).count()
+        
+        # 8. Other metrics for mock parity
         total_attendance_records = Attendance.objects.filter(class_obj__in=classes).count()
         total_study_materials = StudyMaterial.objects.filter(teacher=teacher).count()
         total_communications = Communication.objects.filter(
@@ -1566,6 +1876,167 @@ def dashboard_stats(request):
             {'error': 'Failed to load dashboard stats'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsTeacher])
+def attendance_calendar_dates(request):
+    """
+    For class teachers only: return list of dates in the given month when
+    attendance was recorded for their assigned class. Used by the teacher portal
+    calendar to show green only on those dates.
+    """
+    try:
+        teacher = Teacher.objects.filter(user=request.user).first()
+        if not teacher:
+            return Response(
+                {'is_class_teacher': False, 'class_name': None, 'section': None, 'dates': []},
+                status=status.HTTP_200_OK
+            )
+        year = request.query_params.get('year')
+        month = request.query_params.get('month')
+        if not year or not month:
+            return Response(
+                {'error': 'year and month query params are required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        try:
+            year = int(year)
+            month = int(month)
+        except (TypeError, ValueError):
+            return Response(
+                {'error': 'year and month must be integers'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if not teacher.is_class_teacher or not teacher.class_teacher_class or not teacher.class_teacher_section:
+            return Response({
+                'is_class_teacher': False,
+                'class_name': None,
+                'section': None,
+                'dates': [],
+            }, status=status.HTTP_200_OK)
+        # Find class(es) matching assigned class/section and school
+        classes_qs = Class.objects.filter(
+            name=teacher.class_teacher_class,
+            section=teacher.class_teacher_section,
+        )
+        if teacher.school_id:
+            classes_qs = classes_qs.filter(school_id=teacher.school_id)
+        if not classes_qs.exists():
+            return Response({
+                'is_class_teacher': True,
+                'class_name': teacher.class_teacher_class,
+                'section': teacher.class_teacher_section,
+                'dates': [],
+            }, status=status.HTTP_200_OK)
+        # Distinct dates in this month when attendance was recorded for this class
+        dates_qs = (
+            Attendance.objects
+            .filter(
+                class_obj__in=classes_qs,
+                date__year=year,
+                date__month=month,
+            )
+            .values_list('date', flat=True)
+            .distinct()
+            .order_by('date')
+        )
+        date_strings = [d.isoformat() if hasattr(d, 'isoformat') else str(d) for d in dates_qs]
+        return Response({
+            'is_class_teacher': True,
+            'class_name': teacher.class_teacher_class,
+            'section': teacher.class_teacher_section,
+            'dates': date_strings,
+        }, status=status.HTTP_200_OK)
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.error(f'Error in attendance_calendar_dates: {str(e)}')
+        return Response(
+            {'error': 'Failed to load calendar dates', 'dates': []},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsTeacher])
+def attendance_summary(request):
+    """
+    For class teachers only: return attendance counts (present, absent, late, total)
+    and attendance_rate for their assigned class on a given date.
+    Used by the teacher portal calendar modal stat cards.
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+    try:
+        teacher = Teacher.objects.filter(user=request.user).first()
+        if not teacher:
+            return Response({
+                'present': 0, 'absent': 0, 'late': 0, 'total': 0, 'attendance_rate': 0,
+                'class_name': None, 'section': None,
+            }, status=status.HTTP_200_OK)
+        date_str = request.query_params.get('date')
+        if not date_str:
+            return Response(
+                {'error': 'date query param is required (yyyy-MM-dd)'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        from datetime import datetime
+        try:
+            req_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+        except ValueError:
+            return Response(
+                {'error': 'date must be yyyy-MM-dd'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if not teacher.is_class_teacher or not teacher.class_teacher_class or not teacher.class_teacher_section:
+            return Response({
+                'present': 0, 'absent': 0, 'late': 0, 'total': 0, 'attendance_rate': 0,
+                'class_name': teacher.class_teacher_class, 'section': teacher.class_teacher_section,
+            }, status=status.HTTP_200_OK)
+        classes_qs = Class.objects.filter(
+            name=teacher.class_teacher_class,
+            section=teacher.class_teacher_section,
+        )
+        if teacher.school_id:
+            classes_qs = classes_qs.filter(school_id=teacher.school_id)
+        if not classes_qs.exists():
+            return Response({
+                'present': 0, 'absent': 0, 'late': 0, 'total': 0, 'attendance_rate': 0,
+                'class_name': teacher.class_teacher_class, 'section': teacher.class_teacher_section,
+            }, status=status.HTTP_200_OK)
+        attendances = Attendance.objects.filter(
+            class_obj__in=classes_qs,
+            date=req_date,
+        )
+        present = attendances.filter(status='present').count()
+        absent = attendances.filter(status='absent').count()
+        late = attendances.filter(status='late').count()
+        total = attendances.count()
+        rate = round(100.0 * present / total, 1) if total else 0
+        first_att = attendances.select_related('marked_by').first()
+        marked_by_teacher_name = None
+        if first_att:
+            marked_by_teacher_name = first_att.teacher_name or (
+                first_att.marked_by and f"{first_att.marked_by.first_name or ''} {first_att.marked_by.last_name or ''}".strip()
+            ) or getattr(first_att.marked_by, 'employee_no', None)
+        return Response({
+            'present': present,
+            'absent': absent,
+            'late': late,
+            'total': total,
+            'attendance_rate': rate,
+            'class_name': teacher.class_teacher_class,
+            'section': teacher.class_teacher_section,
+            'marked_by_teacher_name': marked_by_teacher_name,
+        }, status=status.HTTP_200_OK)
+    except Exception as e:
+        logger.error(f'Error in attendance_summary: {str(e)}')
+        return Response(
+            {'error': 'Failed to load attendance summary', 'present': 0, 'absent': 0, 'late': 0, 'total': 0, 'attendance_rate': 0},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
 
 class TimetableTemplateView(APIView):
     """View to download Excel template for Timetable import"""

@@ -384,6 +384,7 @@ def role_login(request):
             serializer = UserLoginSerializer(data=request_data)
         except Exception as e:
             import traceback
+            logger.exception("role_login: Error creating serializer")
             return Response({
                 'success': False,
                 'message': f'Error creating serializer: {str(e)}',
@@ -395,6 +396,7 @@ def role_login(request):
             is_valid = serializer.is_valid()
         except Exception as e:
             import traceback
+            logger.exception("role_login: Error validating credentials")
             return Response({
                 'success': False,
                 'message': f'Error validating credentials: {str(e)}',
@@ -504,6 +506,7 @@ def role_login(request):
                     }, status=status.HTTP_200_OK)
                 except Exception as e:
                     import traceback
+                    logger.exception("role_login: Error during login (tokens/serializer)")
                     return Response({
                         'success': False,
                         'message': f'Error during login: {str(e)}',
@@ -523,6 +526,7 @@ def role_login(request):
         }, status=status.HTTP_400_BAD_REQUEST)
     except Exception as e:
         import traceback
+        logger.exception("role_login: Unexpected error")
         return Response({
             'success': False,
             'message': f'Unexpected error: {str(e)}',

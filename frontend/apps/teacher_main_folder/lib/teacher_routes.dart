@@ -1,10 +1,8 @@
 /// Route name constants for the teacher app
 class TeacherRoutes {
   static const String dashboard = '/dashboard';
-  static const String assignment = '/assignment';
   static const String attendance = '/attendance';
   static const String students = '/students';
-  static const String classes = '/classes';
   static const String classStudents = '/class-students';
   static const String communication = '/communication';
   static const String results = '/results';

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'dart:math';
 import 'package:main_login/main.dart' as main_login;
+import 'package:core/utils/capitalization_formatters.dart';
 import 'teacher-profile.dart';
 import 'services/api_service.dart' as api;
 
@@ -92,10 +94,14 @@ class MyApp extends StatelessWidget {
 class EnterResultsScreen extends StatefulWidget {
   final bool isEmbedded;
   final ValueNotifier<int>? refreshNotifier;
+  final void Function(bool isInEnterMarksView)? onEnterMarksViewChanged;
+  final ValueNotifier<int>? backToExamsNotifier;
   const EnterResultsScreen({
     super.key,
     this.isEmbedded = false,
     this.refreshNotifier,
+    this.onEnterMarksViewChanged,
+    this.backToExamsNotifier,
   });
 
   @override
@@ -120,7 +126,8 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
   List<dynamic> _savedExams = [];
   bool _viewingSavedExams = true;
   bool _isExamsLoading = false;
-
+  /// When non-null, the "Enter Marks" button for this exam id is showing a loading indicator.
+  int? _viewResultsLoadingExamId;
 
   // Form State
   String? _selectedClassId;
@@ -139,6 +146,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
   final TextEditingController _passingMarksController = TextEditingController(
     text: '40',
   );
+  final TextEditingController _examTypeController = TextEditingController();
   final _setupFormKey = GlobalKey<FormState>();
 
   // Results State
@@ -146,7 +154,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
   List<StudentResult> _currentStudents = [];
   bool _isLoading = false;
   bool _isEditing = false;
-
+  bool _hasSavedOnce = false;
 
   @override
   void initState() {
@@ -156,6 +164,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     _loadClasses();
     _loadSubjects();
     _loadSavedExams();
+    widget.backToExamsNotifier?.addListener(_onBackToExamsRequested);
 
     // Listen for refreshes from other tabs
     widget.refreshNotifier?.addListener(_handleExternalRefresh);
@@ -167,9 +176,27 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     }
   }
 
+  void _onBackToExamsRequested() {
+    _goBackToExams();
+  }
+
+  void _goBackToExams() {
+    if (!_viewingSavedExams) {
+      setState(() {
+        _viewingSavedExams = true;
+        _currentExamDetails = null;
+        _currentStudents = [];
+        _hasSavedOnce = false;
+        _isEditing = false;
+      });
+      widget.onEnterMarksViewChanged?.call(false);
+    }
+  }
+
   @override
   void dispose() {
     widget.refreshNotifier?.removeListener(_handleExternalRefresh);
+    widget.backToExamsNotifier?.removeListener(_onBackToExamsRequested);
     for (var controller in _marksControllers.values) {
       controller.dispose();
     }
@@ -178,6 +205,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     _subjectController.dispose();
     _totalMarksController.dispose();
     _passingMarksController.dispose();
+    _examTypeController.dispose();
     super.dispose();
   }
   
@@ -358,7 +386,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
       className: _selectedGrade ?? 'Unknown',
       section: _sectionController.text.trim(),
       subject: _subjectController.text.trim(),
-      examType: _selectedExamType ?? 'N/A',
+      examType: _examTypeController.text.trim().isEmpty ? (_selectedExamType ?? 'N/A') : _examTypeController.text.trim(),
       examDate: _dateController.text,
       totalMarks: int.tryParse(_totalMarksController.text) ?? 100,
       passingMarks: int.tryParse(_passingMarksController.text) ?? 40,
@@ -370,7 +398,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
         _selectedGrade ?? '', 
         _sectionController.text.trim(),
         subject: _subjectController.text.trim(),
-        examType: _selectedExamType,
+        examType: _examTypeController.text.trim().isEmpty ? (_selectedExamType ?? '') : _examTypeController.text.trim(),
         date: _dateController.text,
       );
       
@@ -520,7 +548,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     _showSnackBar('Saving results...');
 
     final details = _currentExamDetails!;
-    final payload = {
+    final payload = <String, dynamic>{
       'class_name': details.className,
       'section': details.section,
       'subject': details.subject,
@@ -533,9 +561,13 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
         'marks': s.marks,
       }).toList(),
     };
+    if (details.id != null) {
+      payload['exam_id'] = details.id;
+    }
 
     final response = await api.ApiService.bulkSaveGrades(payload);
     
+    if (!mounted) return;
     setState(() => _isLoading = false);
     
     if (response != null) {
@@ -547,25 +579,38 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
       final int savedCount = response['saved_count'] ?? 0;
       _showSnackBar('Successfully saved $savedCount student results!', isSuccess: true);
       
-      // Trigger refresh for other modules (like Grades)
       if (widget.refreshNotifier != null) {
         widget.refreshNotifier!.value++;
       }
 
-      _loadSavedExams();
-      setState(() {
-        _currentExamDetails = null;
-        _currentStudents = [];
-        _viewingSavedExams = true;
-        _isEditing = false;
-      });
+      if (details.id != null) {
+        await _loadSavedExams();
+        if (!mounted) return;
+        setState(() {
+          _hasSavedOnce = true;
+          _isEditing = false;
+        });
+      } else {
+        await _loadSavedExams();
+        if (!mounted) return;
+        setState(() {
+          _currentExamDetails = null;
+          _currentStudents = [];
+          _viewingSavedExams = true;
+          _isEditing = false;
+        });
+      }
     } else {
       _showSnackBar('Failed to save results. Please try again.', isError: true);
     }
   }
 
   void _viewExamResults(dynamic exam) async {
-    setState(() => _isLoading = true);
+    final examId = int.tryParse(exam['id']?.toString() ?? '');
+    setState(() {
+      _isLoading = true;
+      _viewResultsLoadingExamId = examId;
+    });
     try {
       final className = exam['class_obj']?['name']?.toString() ?? 'Class';
       final section = exam['class_obj']?['section']?.toString() ?? 'A';
@@ -574,6 +619,17 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
       final date = exam['exam_date']?.toString().split('T').first ?? _getTodayDate();
       final totalMarks = int.tryParse(exam['total_marks']?.toString() ?? '100') ?? 100;
 
+      // Parse passing_marks (API may return int or decimal e.g. 40.0)
+      int passingMarksVal = 40;
+      final pm = exam['passing_marks'];
+      if (pm != null) {
+        if (pm is num) {
+          passingMarksVal = pm.toInt();
+        } else {
+          final s = pm.toString().trim();
+          if (s.isNotEmpty) passingMarksVal = int.tryParse(s.split('.').first) ?? 40;
+        }
+      }
       _currentExamDetails = ExamDetails(
         id: int.tryParse(exam['id']?.toString() ?? ''),
         classId: exam['class_id']?.toString() ?? '0',
@@ -583,7 +639,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
         examType: examType,
         examDate: date,
         totalMarks: totalMarks,
-        passingMarks: int.tryParse(exam['passing_marks']?.toString() ?? '40') ?? 40,
+        passingMarks: passingMarksVal,
       );
 
       // Load students with marks for this exam
@@ -595,6 +651,11 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
         date: date,
         examId: int.tryParse(exam['id']?.toString() ?? ''),
       );
+
+      for (var k in _marksControllers.keys.toList()) {
+        _marksControllers[k]?.dispose();
+        _marksControllers.remove(k);
+      }
 
       List<StudentResult> fetchedStudents = [];
       for (var s in studentsData) {
@@ -629,16 +690,34 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
         fetchedStudents.add(student);
       }
 
+      final alreadyHasMarks = fetchedStudents.any((s) => s.marks >= 0);
       setState(() {
         _currentStudents = fetchedStudents;
         _viewingSavedExams = false;
         _isLoading = false;
+        _viewResultsLoadingExamId = null;
+        _hasSavedOnce = alreadyHasMarks;
+        _isEditing = !alreadyHasMarks;
       });
+      widget.onEnterMarksViewChanged?.call(true);
     } catch (e) {
       debugPrint('Error viewing exam results: $e');
       _showSnackBar('Failed to load exam results');
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _viewResultsLoadingExamId = null;
+      });
     }
+  }
+
+  static String _gradeFromPercentage(double percentage) {
+    if (percentage >= 90) return 'A+';
+    if (percentage >= 80) return 'A';
+    if (percentage >= 70) return 'B+';
+    if (percentage >= 60) return 'B';
+    if (percentage >= 50) return 'C+';
+    if (percentage >= 40) return 'C';
+    return 'F';
   }
 
   void _clearResults() async {
@@ -749,11 +828,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
       onPopInvoked: (didPop) {
         if (didPop) return;
         if (!_viewingSavedExams) {
-          setState(() {
-            _viewingSavedExams = true;
-            _currentExamDetails = null;
-            _currentStudents = [];
-          });
+          _goBackToExams();
         } else {
           Navigator.of(context).pop();
         }
@@ -772,27 +847,11 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             const Text(
-              '📊 Saved Exam Results',
+              'Exams',
               style: TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF333333),
-              ),
-            ),
-            ElevatedButton.icon(
-              onPressed: () {
-                setState(() {
-                  _viewingSavedExams = false;
-                  _currentExamDetails = null;
-                  _currentStudents = [];
-                });
-              },
-              icon: const Icon(Icons.add),
-              label: const Text('Add New Results'),
-              style: ElevatedButton.styleFrom(
-                foregroundColor: Colors.white,
-                backgroundColor: const Color(0xFF667eea),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
               ),
             ),
           ],
@@ -816,10 +875,29 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
             ),
           )
         else if (_savedExams.isEmpty)
-           const Center(
+           Center(
              child: Padding(
-               padding: EdgeInsets.all(40.0),
-               child: Text('No saved exams found. Click "Add New Results" to start.'),
+               padding: const EdgeInsets.all(40.0),
+               child: Column(
+                 mainAxisSize: MainAxisSize.min,
+                 children: [
+                   const Text(
+                     'There are no added exams.',
+                     style: TextStyle(fontSize: 16, color: Color(0xFF666666)),
+                     textAlign: TextAlign.center,
+                   ),
+                   const SizedBox(height: 8),
+                   Text(
+                     'Click Exam To Enter Marks',
+                     style: TextStyle(
+                       fontSize: 14,
+                       color: Colors.grey.shade600,
+                       fontStyle: FontStyle.italic,
+                     ),
+                     textAlign: TextAlign.center,
+                   ),
+                 ],
+               ),
              ),
            )
         else
@@ -901,7 +979,10 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
               ElevatedButton(
-                onPressed: () => _viewExamResults(exam),
+                onPressed: (_viewResultsLoadingExamId != null &&
+                        _viewResultsLoadingExamId == int.tryParse(exam['id']?.toString() ?? ''))
+                    ? null
+                    : () => _viewExamResults(exam),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF667eea),
                   foregroundColor: Colors.white,
@@ -909,7 +990,17 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text('View Results', style: TextStyle(fontSize: 12)),
+                child: (_viewResultsLoadingExamId != null &&
+                        _viewResultsLoadingExamId == int.tryParse(exam['id']?.toString() ?? ''))
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
+                      )
+                    : const Text('Enter Marks', style: TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -1098,6 +1189,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
                              _updateSelectedClassId();
                           });
                         },
+                        inputFormatters: [FirstLetterUpperCaseFormatter()],
                       ),
                     ),
                     // Subject Field (Text)
@@ -1115,19 +1207,12 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
                         },
                       ),
                     ),
-                    // Exam Type Dropdown
+                    // Exam Type (text field, first letter uppercase)
                     SizedBox(
                       width: crossAxisCount > 1
                           ? (constraints.maxWidth / crossAxisCount) - 20
                           : constraints.maxWidth,
-                      child: _buildDropdownField(
-                        'Exam Type',
-                        [
-                          'Midterm Exam', 'Final Exam', 'Monthly Test', 'Unit Test', 'Practical', 'Assignment', 'Project', 'Quiz'
-                        ],
-                        (value) => setState(() => _selectedExamType = value),
-                        _selectedExamType,
-                      ),
+                      child: _buildExamTypeTextField(),
                     ),
                     // Exam Date
                     SizedBox(
@@ -1154,7 +1239,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
                           ? (constraints.maxWidth / crossAxisCount) - 20
                           : constraints.maxWidth,
                       child: _buildNumberField(
-                        'Passing Marks',
+                        'Pass Marks',
                         _passingMarksController,
                         min: 1,
                         max: 200,
@@ -1234,10 +1319,8 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
         // is inside a Column, which is safe since the outer scroll view manages the overall height.
         children: [
           _buildResultsHeader(),
-           // We keep _buildExamInfoDetails() as it provides the context of what we are entering marks for
           _buildExamInfoDetails(),
-          // The table is where the error occurred. It needs an explicit vertical constraint
-          // to prevent it from trying to take infinite height in the scrollable context.
+          if (_hasSavedOnce && !_isEditing) _buildEditOptionBelowExamInfo(),
           _buildStudentsTable(isLargeScreen),
           _buildActionsSection(),
         ],
@@ -1275,6 +1358,34 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     );
   }
 
+  Widget _buildEditOptionBelowExamInfo() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          TextButton.icon(
+            onPressed: () {
+              setState(() => _isEditing = true);
+            },
+            icon: const Icon(Icons.edit, size: 20, color: Color(0xFF667eea)),
+            label: const Text(
+              'Edit',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF667eea),
+              ),
+            ),
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildExamInfoDetails() {
     final details = _currentExamDetails!;
     return Container(
@@ -1288,31 +1399,13 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                '📋 Exam Information',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: Color(0xFF333333),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _currentExamDetails = null;
-                    _currentStudents = [];
-                  });
-                },
-                icon: const Icon(Icons.edit, size: 18),
-                label: const Text('Edit'),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF667eea),
-                ),
-              ),
-            ],
+          const Text(
+            '📋 Exam Information',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+              color: Color(0xFF333333),
+            ),
           ),
           const SizedBox(height: 10),
           LayoutBuilder(
@@ -1359,7 +1452,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
                     constraints.maxWidth,
                   ),
                   _buildDetailItem(
-                    'Passing Marks',
+                    'Pass Marks',
                     details.passingMarks.toString(),
                     columns,
                     constraints.maxWidth,
@@ -1401,12 +1494,10 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
   }
 
   Widget _buildStudentsTable(bool isLargeScreen) {
-    // FIX: The DataTable itself does not need to be wrapped in a SingleChildScrollView vertically,
-    // but the scrollable container around it often needs a maximum height.
-    // However, since this whole screen is scrollable (CustomScrollView -> SliverList),
-    // we enforce a reasonable maximum height for the table portion to be good citizens in the scroll view.
+    final rowCount = _currentStudents.length;
+    final tableHeight = (rowCount * 60.0 + 56).clamp(200.0, 800.0);
     return SizedBox(
-      height: 400, // Explicit finite height to prevent BoxConstraints error
+      height: tableHeight,
       child: Container(
         constraints: const BoxConstraints(minHeight: 200),
         decoration: BoxDecoration(
@@ -1415,7 +1506,9 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
         ),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.vertical,
+            child: ConstrainedBox(
             constraints: BoxConstraints(
               minWidth: max(0.0, MediaQuery.of(context).size.width - 80),
             ),
@@ -1481,21 +1574,13 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
                     ),
                   ),
                 ),
-                DataColumn(
-                  label: Text(
-                    'Action',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
               ],
               rows: _currentStudents
                   .map((student) => _buildDataRow(student))
                   .toList(),
             ),
           ),
+        ),
         ),
       ),
     );
@@ -1614,25 +1699,6 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
             style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
           ),
         ),
-        DataCell(
-          IconButton(
-            onPressed: () {
-              setState(() {
-                _isEditing = !_isEditing;
-              });
-            },
-            icon: Icon(
-              _isEditing ? Icons.close : Icons.edit,
-              color: _isEditing ? Colors.grey : const Color(0xFF667eea),
-              size: 20,
-            ),
-            tooltip: _isEditing ? 'Cancel Edit' : 'Edit Marks',
-            style: IconButton.styleFrom(
-              backgroundColor: (_isEditing ? Colors.grey : const Color(0xFF667eea)).withValues(alpha: 0.1),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -1662,17 +1728,19 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
           if (_isEditing) ...[
             ElevatedButton.icon(
               onPressed: () => _saveResults(),
-              icon: const Icon(Icons.save),
-              label: const Text('Save Results'),
+              icon: Icon(_hasSavedOnce ? Icons.save : Icons.save),
+              label: Text(_hasSavedOnce ? 'Update' : 'Save Results'),
               style: ElevatedButton.styleFrom(
                 foregroundColor: Colors.white,
                 backgroundColor: const Color(0xFF51cf66),
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
               ),
             ),
-          ] else
+          ] else if (_hasSavedOnce)
+            const SizedBox.shrink()
+          else
             const Text(
-              'Click "Edit Mode" to modify marks',
+              'Enter marks and click Save Results',
               style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic),
             ),
         ],
@@ -1681,6 +1749,40 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
   }
 
   // --- Form Field Helpers ---
+
+  Widget _buildExamTypeTextField() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Exam Type',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF333333),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _examTypeController,
+          inputFormatters: [CapitalizeWordsInputFormatter()],
+          decoration: InputDecoration(
+            hintText: 'e.g. Final Exam 1, Half-yearly',
+            contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 15),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: Color(0xFFe9ecef), width: 2),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: Color(0xFF667eea), width: 2),
+            ),
+            filled: true,
+            fillColor: Colors.white,
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _buildDropdownField(
     String label,
@@ -1803,6 +1905,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
     TextEditingController controller, {
     bool isEnabled = true,
     Function(String)? onChanged,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1818,6 +1921,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
         TextFormField(
           controller: controller,
           enabled: isEnabled,
+          inputFormatters: inputFormatters,
           decoration: InputDecoration(
             contentPadding: const EdgeInsets.symmetric(
               vertical: 12,

@@ -31,19 +31,28 @@ class MaterialItem {
   });
 
   factory MaterialItem.fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final idInt = id is int ? id : int.tryParse(id?.toString() ?? '') ?? 0;
+    final dateRaw = json['material_date'];
+    DateTime parsedDate = DateTime.now();
+    if (dateRaw != null && dateRaw.toString().isNotEmpty) {
+      try {
+        parsedDate = DateTime.parse(dateRaw.toString());
+      } catch (_) {}
+    }
+    final fileUrlVal = json['file_url'] ?? json['file'] ?? json['file_path'];
+    final fileUrlStr = fileUrlVal != null && fileUrlVal.toString().isNotEmpty ? fileUrlVal.toString() : null;
     return MaterialItem(
-      id: json['id'],
-      title: json['title'] ?? 'Untitled',
-      subject: json['subject'] ?? 'General',
-      className: json['class_section'], // Assuming backend field
-      type: json['material_type'],
-      description: json['description'] ?? '',
+      id: idInt,
+      title: json['title']?.toString() ?? 'Untitled',
+      subject: json['subject']?.toString() ?? 'General',
+      className: json['class_section']?.toString(),
+      type: json['material_type']?.toString(),
+      description: json['description']?.toString() ?? '',
       sizeMB: json['file_size'] != null ? double.tryParse(json['file_size'].toString()) : null,
-      date: json['material_date'] != null ? DateTime.parse(json['material_date']) : DateTime.now(),
-      fileUrl: (json['file_url'] != null && json['file_url'].toString().isNotEmpty)
-          ? json['file_url']
-          : (json['file'] ?? json['file_path']), // Fallback to 'file' or legacy 'file_path'
-      fileName: json['file_url']?.split('/').last ?? 'document',
+      date: parsedDate,
+      fileUrl: fileUrlStr,
+      fileName: fileUrlStr != null ? fileUrlStr.split('/').last : 'document',
     );
   }
 }

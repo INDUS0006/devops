@@ -36,6 +36,8 @@ class _TestManagementPageState extends State<TestManagementPage> {
   List<dynamic> _tests = [];
   bool _isLoading = true;
   String? _errorMessage;
+  /// Filter for exam list: 'all' | 'upcoming' | 'completed'
+  String _examFilter = 'upcoming';
 
   @override
   void initState() {
@@ -177,10 +179,12 @@ class _TestManagementPageState extends State<TestManagementPage> {
       daysToNextTest = 0;
     }
 
-    final currentTests = _tests
-        .where((t) => t['status'] == 'upcoming')
-        .cast<Map>()
-        .toList();
+    // Apply Upcoming / Completed filter
+    final filteredTests = _examFilter == 'upcoming'
+        ? _tests.where((t) => t['status'] == 'upcoming').toList()
+        : _examFilter == 'completed'
+            ? _tests.where((t) => t['status'] == 'completed').toList()
+            : _tests;
 
     return Scaffold(
       backgroundColor: const Color(
@@ -209,31 +213,35 @@ class _TestManagementPageState extends State<TestManagementPage> {
         actions: const [],
       ),
 
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 2. Stats Cards (Horizontal Scroll) - UPDATED TO MATCH IMAGE
-            _buildStatsRow(
-              totalTests,
-              upcomingTests,
-              completedTests,
-              daysToNextTest,
+      body: _isLoading
+          ? const Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircularProgressIndicator(color: Color(0xFF6A67FC)),
+                  SizedBox(height: 16),
+                  Text('Loading exams...', style: TextStyle(color: Color(0xFF666666))),
+                ],
+              ),
+            )
+          : SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildStatsRow(
+                    totalTests,
+                    upcomingTests,
+                    completedTests,
+                    daysToNextTest,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildExamFilterButtons(),
+                  const SizedBox(height: 20),
+                  _buildUpcomingTestsSection(context, filteredTests),
+                ],
+              ),
             ),
-
-            const SizedBox(height: 25),
-
-            // 3. Upcoming Tests Section (Unchanged)
-            _buildUpcomingTestsSection(context, currentTests),
-
-            const SizedBox(height: 25),
-
-            // 4. Quick Actions (Unchanged)
-            _buildQuickActionsSection(context),
-          ],
-        ),
-      ),
     );
   }
 
@@ -285,88 +293,115 @@ class _TestManagementPageState extends State<TestManagementPage> {
     );
   }
 
+  Widget _buildExamFilterButtons() {
+    return Row(
+      children: [
+        _examFilterChip('All', 'all'),
+        const SizedBox(width: 10),
+        _examFilterChip('Upcoming', 'upcoming'),
+        const SizedBox(width: 10),
+        _examFilterChip('Completed', 'completed'),
+      ],
+    );
+  }
+
+  Widget _examFilterChip(String label, String value) {
+    final isSelected = _examFilter == value;
+    return Material(
+      color: isSelected ? const Color(0xFF6A67FC) : Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: () => setState(() => _examFilter = value),
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isSelected ? const Color(0xFF6A67FC) : Colors.grey.shade300,
+              width: 1.5,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: isSelected ? Colors.white : Colors.grey.shade700,
+              fontSize: 14,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildUpcomingTestsSection(
     BuildContext context,
-    List<Map> currentTests,
+    List<dynamic> testsToShow,
   ) {
+    final managementTests = testsToShow.where((t) => t['source'] == 'management').toList();
+    final teacherTests = testsToShow.where((t) => t['source'] != 'management').toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          "📅 Upcoming & Recent Tests",
+          "The Exam From Management Side",
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
             color: Color(0xFF333333),
           ),
         ),
-        const SizedBox(height: 15),
-        ListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: _tests.length,
-          itemBuilder: (context, index) {
-            final test = _tests[index];
-            return _TestItemCard(
-              test: test,
-              style: _getStatusStyle(test['status'] as String),
-              onTap: () => _showTestDetailsDialog(context, test),
-            );
-          },
+        const SizedBox(height: 10),
+        if (managementTests.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: Text("No exams from management", style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          )
+        else
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: managementTests.length,
+            itemBuilder: (context, index) {
+              final test = managementTests[index] as Map;
+              return _TestItemCard(
+                test: test,
+                style: _getStatusStyle(test['status'] as String),
+                onTap: () => _showTestDetailsDialog(context, test),
+              );
+            },
+          ),
+        const SizedBox(height: 20),
+        const Text(
+          "The Exam From Teacher Side",
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF333333),
+          ),
         ),
+        const SizedBox(height: 10),
+        if (teacherTests.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: Text("No exams from teacher", style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          )
+        else
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: teacherTests.length,
+            itemBuilder: (context, index) {
+              final test = teacherTests[index] as Map;
+              return _TestItemCard(
+                test: test,
+                style: _getStatusStyle(test['status'] as String),
+                onTap: () => _showTestDetailsDialog(context, test),
+              );
+            },
+          ),
       ],
-    );
-  }
-
-  Widget _buildQuickActionsSection(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.1),
-            blurRadius: 10,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            "⚡ Quick Actions",
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF333333),
-            ),
-          ),
-          const Divider(height: 20),
-          _ActionRow(
-            icon: Icons.menu_book,
-            label: "View Syllabus",
-            onPressed: () => _showAction(context, "Syllabus requested."),
-          ),
-          _ActionRow(
-            icon: Icons.download,
-            label: "Download Materials",
-            onPressed: () =>
-                _showAction(context, "Materials download simulated."),
-          ),
-          _ActionRow(
-            icon: Icons.chat,
-            label: "Contact Teacher",
-            onPressed: () => _showAction(context, "Opening chat with teacher."),
-          ),
-          _ActionRow(
-            icon: Icons.help,
-            label: "Request Clarification",
-            onPressed: () => _showAction(context, "Clarification form opened."),
-          ),
-        ],
-      ),
     );
   }
 
@@ -567,40 +602,6 @@ class _TestItemCard extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ActionRow extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onPressed;
-
-  const _ActionRow({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8.0),
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon, color: Theme.of(context).primaryColor),
-        label: Text(label, style: const TextStyle(fontSize: 15)),
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(double.infinity, 48),
-          alignment: Alignment.centerLeft,
-          foregroundColor: const Color(0xFF333333),
-          side: BorderSide(color: Colors.grey.withValues(alpha: 0.3)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 15),
         ),
       ),
     );

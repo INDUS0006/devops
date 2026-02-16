@@ -23,8 +23,8 @@ from .serializers import (
 from main_login.permissions import IsStudentParent, IsTeacher
 from rest_framework import permissions
 from main_login.mixins import SchoolFilterMixin
-from management_admin.models import Student, Teacher, Department, CampusFeature, NewAdmission, BusStopStudent, BusStopAttendance
-from management_admin.serializers import StudentSerializer, BusStopStudentSerializer, StudyMaterialSerializer
+from management_admin.models import Student, Teacher, Department, CampusFeature, NewAdmission, BusStopStudent, BusStopAttendance, BusStop, Fee as ManagementFee, Gallery
+from management_admin.serializers import StudentSerializer, BusStopStudentSerializer, StudyMaterialSerializer, GallerySerializer
 from datetime import timedelta, datetime
 from teacher.models import Exam, Timetable, Assignment, Grade, Attendance, StudyMaterial, Project, Task, Homework
 from teacher.serializers import ProjectSerializer, TaskSerializer, ClassStudentSerializer as TeacherClassStudentSerializer, HomeworkSerializer
@@ -400,6 +400,7 @@ class StudyMaterialViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
     queryset = StudyMaterial.objects.all()
     serializer_class = StudyMaterialSerializer
     permission_classes = [IsAuthenticated, IsStudentParent]
+    pagination_class = None  # Return full list for parent dashboard and study materials screen
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['subject', 'material_type']
     search_fields = ['title', 'description']
@@ -407,7 +408,7 @@ class StudyMaterialViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
     ordering = ['-material_date']
     
     def get_queryset(self):
-        """Filter study materials by student's class and section (target_class/target_section)"""
+        """Materials from any teacher: show all study materials where class and section match the student's (student/parent portal)."""
         user = self.request.user
         try:
             # Check if user is a parent
@@ -423,48 +424,44 @@ class StudyMaterialViewSet(SchoolFilterMixin, viewsets.ReadOnlyModelViewSet):
                     return StudyMaterial.objects.none()
 
             query = models.Q()
-            
+            student_school_id = None
             for s in students:
-                c_name = s.applying_class
-                c_sec = s.section
-                
-                if c_name:
-                    # 1. Match Class (target_class OR class_obj)
-                    q_class = models.Q(target_class__iexact=c_name) | models.Q(class_obj__name__iexact=c_name)
-                    
-                    # Handle variations of "Class X" vs "X"
-                    if c_name.lower().startswith('class '):
-                        stripped = c_name[6:].strip()
-                        q_class |= models.Q(target_class__iexact=stripped) | models.Q(class_obj__name__iexact=stripped)
-                        
-                        # Handle "class-10" case found in DB
-                        hyphenated = f"class-{stripped}"
-                        q_class |= models.Q(target_class__iexact=hyphenated)
-                    else:
-                        prefixed = f"Class {c_name}"
-                        q_class |= models.Q(target_class__iexact=prefixed) | models.Q(class_obj__name__iexact=prefixed)
-                        
-                        # Handle "class-10" case if c_name is just "10"
-                        hyphenated = f"class-{c_name}"
-                        q_class |= models.Q(target_class__iexact=hyphenated)
-                    
-                    # 2. Match Section
-                    if c_sec:
-                        # If student has a section, match materials for that section OR materials for whole class (empty section)
-                        q_section = models.Q(target_section__iexact=c_sec) | models.Q(target_section__isnull=True) | models.Q(target_section='')
-                        # Also match via class_obj linking
-                        q_section |= models.Q(class_obj__section__iexact=c_sec)
-                        
-                        query |= (q_class & q_section)
-                    else:
-                        # If student has no section, just match the class
-                        query |= q_class
+                if getattr(s, 'school_id', None):
+                    student_school_id = s.school_id
+                    break
+            for s in students:
+                # Normalize: collapse newlines and extra spaces (e.g. "Class\n3" or "Class        3" -> "Class 3")
+                raw_class = getattr(s, 'applying_class', None) or getattr(s, 'class_name', None) or ''
+                c_name = ' '.join(str(raw_class).split()).strip()
+                c_sec = (getattr(s, 'section', None) or '').strip()
+                if not c_name:
+                    continue
+                # 1. Match Class (target_class OR class_obj)
+                q_class = models.Q(target_class__iexact=c_name) | models.Q(class_obj__name__iexact=c_name)
+                if c_name.lower().startswith('class '):
+                    stripped = c_name[6:].strip()
+                    q_class |= models.Q(target_class__iexact=stripped) | models.Q(class_obj__name__iexact=stripped)
+                    hyphenated = f"class-{stripped}"
+                    q_class |= models.Q(target_class__iexact=hyphenated)
+                else:
+                    prefixed = f"Class {c_name}"
+                    q_class |= models.Q(target_class__iexact=prefixed) | models.Q(class_obj__name__iexact=prefixed)
+                    hyphenated = f"class-{c_name}"
+                    q_class |= models.Q(target_class__iexact=hyphenated)
+                # 2. Match Section
+                if c_sec:
+                    q_section = models.Q(target_section__iexact=c_sec) | models.Q(target_section__isnull=True) | models.Q(target_section='')
+                    q_section |= models.Q(class_obj__section__iexact=c_sec)
+                    query |= (q_class & q_section)
+                else:
+                    query |= q_class
             
             if not query:
                 return StudyMaterial.objects.none()
                 
             queryset = StudyMaterial.objects.filter(query).distinct()
-            # print(f"DEBUG: Final Queryset Count: {queryset.count()}")
+            if student_school_id:
+                queryset = queryset.filter(models.Q(school_id=student_school_id) | models.Q(school_id__isnull=True) | models.Q(school_id=''))
             return queryset
 
         except Exception as e:
@@ -1227,6 +1224,7 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                 broadcast_data = {
                     'type': 'chat.message',
                     'sender': sender_name,
+                    'sender_name': sender_name,
                     'sender_username': self.request.user.username,
                     'sender_id': str(self.request.user.user_id),
                     'group_id': str(group.group_id),
@@ -1270,6 +1268,7 @@ class ChatMessageViewSet(SchoolFilterMixin, viewsets.ModelViewSet):
                 broadcast_data = {
                     'type': 'chat.message',
                     'sender': sender_name,
+                    'sender_name': sender_name,
                     'sender_username': self.request.user.username,
                     'sender_id': str(self.request.user.user_id),
                     'recipient': recipient.username,
@@ -1883,7 +1882,8 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                             'time': exam.exam_date.strftime('%I:%M %p'),
                             'duration': f"{exam.duration_minutes} min" if exam.duration_minutes else 'N/A',
                             'type': exam.exam_type or 'Exam',
-                            'className': f"{exam.class_obj.name} - {exam.class_obj.section}"
+                            'className': f"{exam.class_obj.name} - {exam.class_obj.section}",
+                            'source': 'teacher',
                         })
 
                 # Fetch Homework (Assignments)
@@ -1922,6 +1922,47 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                          'teacher': hw.teacher.user.get_full_name() or hw.teacher.user.username,
                          'priority': hw.priority
                      })
+
+                # Management-side exams for this date (class/section matched above)
+                try:
+                    from management_admin.models import Examination_management
+                    from django.db.models import Q
+                    class_filter_list = []
+                    for c in target_classes:
+                        class_filter_list.extend([c.name, c.name.lower().replace(" ", "-"), c.name.replace("-", " ")])
+                    if student.applying_class:
+                        class_filter_list.extend([student.applying_class, student.applying_class.lower().replace(" ", "-")])
+                    class_filter_list = list(set(class_filter_list))
+                    if student.school_id and class_filter_list:
+                        mgmt_qs = Examination_management.objects.filter(
+                            school_id=student.school_id,
+                            Exam_Class__in=class_filter_list,
+                            Exam_Date__date=target_date,
+                        )
+                        if student.section and len(student.section.strip()) <= 3 and (
+                            not student.applying_class or student.section.strip().lower() != student.applying_class.lower()
+                        ):
+                            mgmt_qs = mgmt_qs.filter(
+                                Q(Exam_Section__iexact=student.section.strip()) | Q(Exam_Section='ALL')
+                            )
+                        else:
+                            mgmt_qs = mgmt_qs.filter(Exam_Section='ALL')
+                        for exam in mgmt_qs:
+                            exam_dt = exam.Exam_Date
+                            start_time_str = exam.Exam_Time.strftime('%I:%M %p') if exam.Exam_Time else (exam_dt.strftime('%I:%M %p') if exam_dt else 'TBA')
+                            response_data['exams'].append({
+                                'id': f"mgmt_{exam.id}",
+                                'title': exam.Exam_Title,
+                                'subject': exam.Exam_Subject,
+                                'description': exam.Exam_Description,
+                                'time': start_time_str,
+                                'duration': f"{exam.Exam_Duration} min" if exam.Exam_Duration else 'N/A',
+                                'type': exam.Exam_Type or 'Exam',
+                                'className': f"{exam.Exam_Class} - {exam.Exam_Section}",
+                                'source': 'management',
+                            })
+                except Exception as mgmt_e:
+                    print(f"Error fetching management exams for day_details: {mgmt_e}")
 
         except Exception as e:
             print(f"Error fetching exams/homework: {e}")
@@ -2341,11 +2382,10 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                         exam_data['grade'] = '-'
                         exam_data['status'] = 'upcoming' if exam.exam_date > timezone.now() else 'pending'
 
+                    exam_data['source'] = 'teacher'
                     response_data.append(exam_data)
             
-                    response_data.append(exam_data)
-            
-            # --- START NEW LOGIC: Fetch Examination_management Exams (App 1) ---
+            # --- Fetch Examination_management Exams (Management Side) ---
             try:
                 from management_admin.models import Examination_management
                 from django.db.models import Q
@@ -2429,13 +2469,12 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                             'total_marks': exam.Exam_Marks,
                             'duration': f"{exam.Exam_Duration} mins" if exam.Exam_Duration else "N/A",
                             'room': exam.Exam_Location or "TBA",
-                            'teacher': "Management", # Or Admin
+                            'teacher': "Management",
                             'status': exam.Exam_Status or 'upcoming',
-                            'score': 0, # Grades not yet linked to this model
+                            'score': 0,
                             'grade': '-',
+                            'source': 'management',
                         }
-                        
-                        # Add to response if not already present (check by title and date maybe? or just append)
                         response_data.append(exam_data)
 
             except Exception as e:
@@ -2578,7 +2617,68 @@ class StudentDashboardViewSet(viewsets.ViewSet):
                         exam_data['grade'] = '-'
                         exam_data['status'] = 'upcoming' if exam.exam_date > timezone.now() else 'pending'
 
+                    exam_data['source'] = 'teacher'
                     response_data.append(exam_data)
+
+            # Strategy 2: also fetch management exams for this student's class/section
+            try:
+                from management_admin.models import Examination_management
+                from django.db.models import Q
+                class_filter_list = []
+                for cls in target_classes:
+                    class_filter_list.append(cls.name)
+                    class_filter_list.append(cls.name.lower().replace(" ", "-"))
+                    class_filter_list.append(cls.name.replace("-", " "))
+                if student and student.applying_class:
+                    class_filter_list.append(student.applying_class)
+                    class_filter_list.append(student.applying_class.lower().replace(" ", "-"))
+                class_filter_list = list(set(class_filter_list))
+                if student and student.school_id:
+                    mgmt_exams = Examination_management.objects.filter(
+                        school_id=student.school_id,
+                        Exam_Class__in=class_filter_list
+                    )
+                    is_valid_section = False
+                    if student.section:
+                        normalized_section = student.section.strip()
+                        if student.applying_class and normalized_section.lower() == student.applying_class.lower():
+                            is_valid_section = False
+                        elif len(normalized_section) <= 3:
+                            is_valid_section = True
+                    if is_valid_section:
+                        mgmt_exams = mgmt_exams.filter(
+                            Q(Exam_Section__iexact=student.section) | Q(Exam_Section='ALL')
+                        )
+                    else:
+                        mgmt_exams = mgmt_exams.filter(Exam_Section='ALL')
+                    for exam in mgmt_exams:
+                        exam_dt = exam.Exam_Date
+                        start_time_str = "TBA"
+                        if exam.Exam_Time:
+                            start_time_str = exam.Exam_Time.strftime('%I:%M %p')
+                        elif exam_dt:
+                            start_time_str = exam_dt.strftime('%I:%M %p')
+                        exam_data = {
+                            'id': f"mgmt_{exam.id}",
+                            'title': exam.Exam_Title,
+                            'subject': exam.Exam_Subject,
+                            'description': exam.Exam_Description,
+                            'examType': exam.Exam_Type,
+                            'exam_date': exam_dt.isoformat() if exam_dt else None,
+                            'date': exam_dt.strftime('%Y-%m-%d') if exam_dt else None,
+                            'start_time': start_time_str,
+                            'total_marks': exam.Exam_Marks,
+                            'duration': f"{exam.Exam_Duration} mins" if exam.Exam_Duration else "N/A",
+                            'room': exam.Exam_Location or "TBA",
+                            'teacher': "Management",
+                            'status': exam.Exam_Status or 'upcoming',
+                            'score': 0,
+                            'grade': '-',
+                            'source': 'management',
+                        }
+                        response_data.append(exam_data)
+            except Exception as e:
+                print(f"Error fetching management exams (Strategy 2): {e}")
                     
         except Exception as e:
             print(f"Error fetching student exams: {e}")
@@ -2672,7 +2772,12 @@ class StudentProjectViewSet(viewsets.ReadOnlyModelViewSet):
                 criteria |= Q(target_class__iexact=f"Class {c_name}")
                 
             if student.section:
-                criteria &= Q(target_section__iexact=student.section)
+                sec = (student.section or '').strip()
+                sec_normalized = sec.replace('Section ', '').replace('section ', '').strip() if sec else ''
+                if sec_normalized:
+                    criteria &= (Q(target_section__iexact=sec) | Q(target_section__iexact=sec_normalized))
+                else:
+                    criteria &= Q(target_section__iexact=sec)
             class_queries |= criteria
 
         queryset = Project.objects.filter(
@@ -2772,35 +2877,107 @@ class StudentTaskViewSet(viewsets.ReadOnlyModelViewSet):
         return queryset
 
 
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def student_profile(request):
-    """Get current logged-in student's profile"""
-    # First try to find by user relationship (use first() since ForeignKey allows multiple)
-    student = Student.objects.filter(user=request.user).first()
-    
-    if student:
-        serializer = StudentSerializer(student, context={'request': request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
-    
-    # If not found by user, try to find by email
-    if request.user.email:
+def _get_school_id_for_parent_or_student(request):
+    """Get school_id for the current user (parent's school or student's school). Used for school-scoped read-only data like gallery."""
+    user = request.user
+    # Parent: use parent's school_id or first student's school
+    parent = Parent.objects.filter(user=user).select_related().first()
+    if parent:
+        if parent.school_id:
+            return parent.school_id
+        first_student = parent.students.select_related('school').first()
+        if first_student and first_student.school:
+            return first_student.school.school_id
+    # Student (logged in as student)
+    student = Student.objects.filter(user=user).select_related('school').first()
+    if student and student.school:
+        return student.school.school_id
+    if user.email:
         try:
-            # Email is primary key, so get() is safe here
-            student = Student.objects.get(email=request.user.email)
-            # Auto-link the user if not already linked
-            if not student.user:
-                student.user = request.user
-                student.save()
-            serializer = StudentSerializer(student, context={'request': request})
-            return Response(serializer.data, status=status.HTTP_200_OK)
+            student = Student.objects.select_related('school').get(email=user.email)
+            if student.school:
+                return student.school.school_id
         except Student.DoesNotExist:
             pass
-    
-    return Response(
-        {'error': 'Student profile not found for this user'},
-        status=status.HTTP_404_NOT_FOUND
-    )
+    return None
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsStudentParent])
+def school_gallery(request):
+    """List gallery items for the school of the logged-in parent/student. Visible to all students in that school."""
+    school_id = _get_school_id_for_parent_or_student(request)
+    if not school_id:
+        return Response(
+            {'error': 'School not found for this user.', 'results': []},
+            status=status.HTTP_200_OK,
+        )
+    galleries = Gallery.objects.filter(school_id=school_id).prefetch_related('images').order_by('-date', '-created_at')
+    serializer = GallerySerializer(galleries, many=True, context={'request': request})
+    return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+def _get_student_for_profile(request):
+    """Resolve Student for profile GET/PATCH: logged-in student (self) or parent's child (by student_id)."""
+    user = request.user
+    student_id_param = request.query_params.get('student_id') or (request.data.get('student_id') if hasattr(request, 'data') and request.data else None)
+
+    # Logged-in as student
+    student = Student.objects.filter(user=user).first()
+    if student:
+        if student_id_param and str(student_id_param) not in (str(student.pk), str(student.student_id)):
+            return None  # student can only update self
+        return student
+    if user.email:
+        try:
+            student = Student.objects.get(email=user.email)
+            if not student.user:
+                student.user = user
+                student.save()
+            if student_id_param and str(student_id_param) not in (str(student.pk), str(student.student_id)):
+                return None
+            return student
+        except Student.DoesNotExist:
+            pass
+
+    # Parent: one of their children
+    parent = Parent.objects.filter(user=user).first()
+    if parent and parent.students.exists():
+        if student_id_param:
+            if str(student_id_param).isdigit():
+                return parent.students.filter(pk=student_id_param).first()
+            return parent.students.filter(student_id=student_id_param).first()
+        return parent.students.first()
+    return None
+
+
+@api_view(['GET', 'PATCH'])
+@permission_classes([IsAuthenticated])
+def student_profile(request):
+    """Get or update student profile. PATCH accepts profile_photo (file) to sync with management."""
+    student = _get_student_for_profile(request)
+    if not student:
+        return Response(
+            {'error': 'Student profile not found for this user'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    if request.method == 'PATCH':
+        profile_photo_file = request.FILES.get('profile_photo')
+        if profile_photo_file:
+            from django.core.files.storage import default_storage
+            file_ext = os.path.splitext(profile_photo_file.name)[1] or '.jpg'
+            timestamp = timezone.now().strftime('%Y%m%d_%H%M%S')
+            filename = f'profile_photos/{timestamp}_{profile_photo_file.name}'
+            saved_path = default_storage.save(filename, profile_photo_file)
+            profile_photo_url = default_storage.url(saved_path)
+            student.profile_photo = profile_photo_url
+            student.save(update_fields=['profile_photo', 'updated_at'])
+        serializer = StudentSerializer(student, context={'request': request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    serializer = StudentSerializer(student, context={'request': request})
+    return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 def _resolve_student_for_bus(request):
@@ -2883,7 +3060,32 @@ def bus_details(request):
         )
 
     serializer = BusStopStudentSerializer(assignments, many=True)
-    return Response({'results': serializer.data}, status=status.HTTP_200_OK)
+    results = list(serializer.data)
+
+    # Include all afternoon (drop-off) stops for the same bus so the parent sees the full drop-off route
+    first_assignment = assignments.first()
+    bus = first_assignment.bus_stop.bus if first_assignment.bus_stop else None
+    if bus:
+        bus_details_payload = next((r.get('bus_details') for r in results if r.get('bus_details')), None)
+        student_id_str = getattr(student, 'student_id', None) or str(student.id)
+        afternoon_stops = BusStop.objects.filter(bus=bus, route_type='afternoon').order_by('stop_order')
+        for stop in afternoon_stops:
+            stop_details = {
+                'stop_id': stop.stop_id,
+                'stop_name': stop.stop_name,
+                'address': stop.stop_address or '',
+                'stop_time': str(stop.stop_time) if stop.stop_time else None,
+                'route_type': 'afternoon',
+                'stop_order': stop.stop_order,
+            }
+            # Append so frontend shows drop-off tab; include student_id_string so client filter keeps it
+            results.append({
+                'bus_details': bus_details_payload,
+                'stop_details': stop_details,
+                'student_id_string': student_id_str,
+            })
+
+    return Response({'results': results}, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])

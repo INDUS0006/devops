@@ -4,6 +4,7 @@ Models for teacher app - API layer for App 3
 from django.db import models
 from datetime import date
 from main_login.models import User
+from main_login.utils import get_school_name_by_id
 from management_admin.models import Teacher, Student, Department
 
 
@@ -28,6 +29,10 @@ class Class(models.Model):
         related_name='classes'
     )
     academic_year = models.CharField(max_length=20)
+    priority = models.PositiveSmallIntegerField(
+        default=0,
+        help_text='Display/ordering priority (higher = more important).',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -43,6 +48,8 @@ class Class(models.Model):
                 if first_student and first_student.school:
                     self.school_id = first_student.school.school_id
                     self.school_name = first_student.school.school_name
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
     
     def __str__(self):
@@ -64,9 +71,12 @@ class ClassStudent(models.Model):
     enrolled_date = models.DateField(auto_now_add=True)
     
     def save(self, *args, **kwargs):
-        """Auto-populate school_id from student's school"""
+        """Auto-populate school_id and school_name from student's school"""
         if self.student and self.student.school and not self.school_id:
             self.school_id = self.student.school.school_id
+            self.school_name = self.student.school.school_name
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
     
     class Meta:
@@ -103,6 +113,8 @@ class Attendance(models.Model):
         if self.student and self.student.school and not self.school_id:
             self.school_id = self.student.school.school_id
             self.school_name = self.student.school.school_name
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
     
     class Meta:
@@ -136,7 +148,8 @@ class Assignment(models.Model):
         if self.teacher and self.teacher.department and self.teacher.department.school and not self.school_id:
             self.school_id = self.teacher.department.school.school_id
             self.school_name = self.teacher.department.school.school_name
-        
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         # Auto-populate target class/section from class_obj if not set
         if self.class_obj:
             if not self.target_class:
@@ -181,7 +194,8 @@ class Exam(models.Model):
         if self.teacher and self.teacher.department and self.teacher.department.school and not self.school_id:
             self.school_id = self.teacher.department.school.school_id
             self.school_name = self.teacher.department.school.school_name
-        
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         # Auto-populate target class/section from class_obj if not set
         if self.class_obj:
             if not self.target_class:
@@ -214,8 +228,10 @@ class Grade(models.Model):
         if self.student and self.student.school and not self.school_id:
             self.school_id = self.student.school.school_id
             self.school_name = self.student.school.school_name
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
-    
+
     class Meta:
         db_table = 'grades'
         verbose_name = 'Grade'
@@ -255,17 +271,16 @@ class Timetable(models.Model):
     
     def save(self, *args, **kwargs):
         """Auto-populate school_id and school_name from teacher's department's school"""
-        # Check if teacher_id is available
         if self.teacher_id:
             try:
-                # Retrieve the teacher instance using the ID
                 teacher = Teacher.objects.get(pk=self.teacher_id)
                 if teacher.department and teacher.department.school and not self.school_id:
                     self.school_id = teacher.department.school.school_id
                     self.school_name = teacher.department.school.school_name
             except Exception:
-                # Safely ignore if teacher/department/school missing
                 pass
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
     
     class Meta:
@@ -273,6 +288,22 @@ class Timetable(models.Model):
         verbose_name = 'Timetable'
         verbose_name_plural = 'Timetables'
         unique_together = ['class_obj', 'day_of_week', 'start_time']
+
+
+class TimetableException(models.Model):
+    """Cancel a recurring timetable entry on a specific date only (e.g. cancel only this Wednesday)."""
+    timetable = models.ForeignKey(
+        Timetable,
+        on_delete=models.CASCADE,
+        related_name='exceptions',
+    )
+    date = models.DateField(help_text='Date on which this occurrence is cancelled')
+
+    class Meta:
+        db_table = 'timetable_exceptions'
+        verbose_name = 'Timetable Exception'
+        verbose_name_plural = 'Timetable Exceptions'
+        unique_together = ['timetable', 'date']
 
 
 class StudyMaterial(models.Model):
@@ -304,7 +335,8 @@ class StudyMaterial(models.Model):
         if self.teacher and self.teacher.department and self.teacher.department.school and not self.school_id:
             self.school_id = self.teacher.department.school.school_id
             self.school_name = self.teacher.department.school.school_name
-            
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         if self.file and not self.file_size:
             # Convert bytes to MB
             self.file_size = round(self.file.size / (1024 * 1024), 2)
@@ -326,19 +358,18 @@ class StudyMaterial(models.Model):
 
 
 class Project(models.Model):
-    """Project model"""
+    """Project model - fields aligned with teacher portal form: title, description, class, due date."""
     class_obj = models.ForeignKey(Class, on_delete=models.CASCADE, related_name='projects', null=True, blank=True)
     teacher = models.ForeignKey(Teacher, on_delete=models.CASCADE, related_name='projects')
-    school_id = models.CharField(max_length=100, db_index=True, null=True, blank=True, editable=False, help_text='School ID for filtering (read-only, fetched from schools table)')
-    school_name = models.CharField(max_length=255, null=True, blank=True, editable=False, help_text='School name (read-only, auto-populated from schools table)')
+    school_id = models.CharField(max_length=100, db_index=True, null=True, blank=True, editable=False, help_text='School ID for filtering (read-only)')
+    school_name = models.CharField(max_length=255, null=True, blank=True, editable=False, help_text='School name (read-only)')
     title = models.CharField(max_length=255)
-    subject = models.CharField(max_length=100)
-    description = models.TextField()
+    subject = models.CharField(max_length=100, blank=True, default='General', help_text='Class + section label e.g. "Class 5 F" or "General"')
+    description = models.TextField(blank=True, default='')
     due_date = models.DateTimeField()
     file = models.FileField(upload_to='project_files/', blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    
     target_class = models.CharField(max_length=50, blank=True, null=True, help_text="Target Class Name (e.g. 'Class 5')")
     target_section = models.CharField(max_length=10, blank=True, null=True, help_text="Target Section (e.g. 'A')")
 
@@ -348,7 +379,8 @@ class Project(models.Model):
         if self.teacher_id and self.teacher.department and self.teacher.department.school and not self.school_id:
             self.school_id = self.teacher.department.school.school_id
             self.school_name = self.teacher.department.school.school_name
-        
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         # Auto-populate target class/section from class_obj if not set
         if self.class_obj:
             if not self.target_class:
@@ -390,6 +422,8 @@ class StudentProject(models.Model):
         if self.student and self.student.school and not self.school_id:
             self.school_id = self.student.school.school_id
             self.school_name = self.student.school.school_name
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
 
     class Meta:
@@ -411,6 +445,10 @@ class Task(models.Model):
         max_length=20,
         choices=[
             ('homework', 'Homework'),
+            ('assignment', 'Assignment'),
+            ('project', 'Project'),
+            ('exam', 'Exam'),
+            ('other', 'Other'),
             ('study', 'Study'),
             ('activity', 'Activity'),
         ],
@@ -435,11 +473,11 @@ class Task(models.Model):
 
     def save(self, *args, **kwargs):
         """Auto-populate school_id, school_name, target_class, and target_section"""
-        # Check teacher_id to avoid RelatedObjectDoesNotExist if teacher is not yet assigned
         if self.teacher_id and self.teacher.department and self.teacher.department.school and not self.school_id:
             self.school_id = self.teacher.department.school.school_id
             self.school_name = self.teacher.department.school.school_name
-        
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         # Auto-populate target class/section from class_obj if not set
         if self.class_obj:
             if not self.target_class:
@@ -491,7 +529,8 @@ class Homework(models.Model):
         if self.teacher and self.teacher.department and self.teacher.department.school and not self.school_id:
             self.school_id = self.teacher.department.school.school_id
             self.school_name = self.teacher.department.school.school_name
-        
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         # Auto-populate target class/section from class_obj if not set
         if self.class_obj:
             if not self.target_class:

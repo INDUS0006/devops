@@ -5,6 +5,7 @@ import uuid
 from django.db import models
 from django.core.exceptions import ValidationError
 from main_login.models import User
+from main_login.utils import get_school_name_by_id
 from management_admin.models import Student
 from teacher.models import Class, Attendance, Assignment, Exam, Grade, Timetable, StudyMaterial
 
@@ -22,7 +23,6 @@ class Parent(models.Model):
     
     def save(self, *args, **kwargs):
         """Auto-populate school_id and school_name from first student's school"""
-        # Only check students if parent already exists (has pk) to avoid accessing related objects before save
         if self.pk and self.students.exists():
             first_student = self.students.first()
             if first_student and first_student.school:
@@ -30,6 +30,8 @@ class Parent(models.Model):
                     self.school_id = first_student.school.school_id
                 if not self.school_name or self.school_name != first_student.school.school_name:
                     self.school_name = first_student.school.school_name
+        if self.school_id and not self.school_name:
+            self.school_name = get_school_name_by_id(self.school_id) or self.school_name
         super().save(*args, **kwargs)
     
     def __str__(self):

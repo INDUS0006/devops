@@ -456,16 +456,18 @@ class _ActivityScreenState extends State<ActivityScreen> {
     if (_errorMessage.isNotEmpty && _activities.isEmpty) {
       return Scaffold(
         appBar: _buildAppBar(context),
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(_errorMessage),
-              ElevatedButton(
-                onPressed: _fetchActivities,
-                child: const Text('Retry'),
-              )
-            ],
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(_errorMessage),
+                ElevatedButton(
+                  onPressed: _fetchActivities,
+                  child: const Text('Retry'),
+                )
+              ],
+            ),
           ),
         ),
       );
@@ -520,20 +522,21 @@ class _ActivityScreenState extends State<ActivityScreen> {
 
     return Scaffold(
       appBar: _buildAppBar(context),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          16.0,
-          16.0,
-          16.0,
-          // Dynamic bottom padding for safe area + extra buffer
-          MediaQuery.of(context).padding.bottom + 20.0,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            // MODIFIED: Stat Cards Section using horizontal ListView
-            SizedBox(
-              height: 140, // Fixed height for the horizontal slider
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16.0,
+            16.0,
+            16.0,
+            // Dynamic bottom padding for safe area + extra buffer
+            MediaQuery.of(context).padding.bottom + 20.0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // MODIFIED: Stat Cards Section using horizontal ListView
+              SizedBox(
+                height: 140, // Fixed height for the horizontal slider
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
@@ -614,6 +617,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
               onAction: (action) => _handleAction(context, action),
             ),
           ],
+        ),
         ),
       ),
     );

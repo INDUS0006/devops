@@ -386,12 +386,13 @@ class _CalendarManagementPageState extends State<CalendarManagementPage> {
           Expanded(
             child: Container(
               color: const Color(0xFFF5F6FA),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (!isDesktop)
@@ -410,10 +411,11 @@ class _CalendarManagementPageState extends State<CalendarManagementPage> {
                           const SizedBox(height: 30),
                           _buildEventsGrid(),
                         ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -467,12 +469,6 @@ class _CalendarManagementPageState extends State<CalendarManagementPage> {
           const Spacer(),
           Row(
             children: [
-              IconButton(
-                onPressed: _exportData,
-                icon: const Icon(Icons.download, color: Color(0xFF666666)),
-                tooltip: "Export CSV",
-              ),
-              const SizedBox(width: 10),
               SchoolProfileHeader(apiService: ApiService()),
               const SizedBox(width: 10),
               _buildBackButton(),

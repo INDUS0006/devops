@@ -284,6 +284,29 @@ class _ExaminationManagementPageState
     }
   }
 
+  static bool _isSlotFilledError(String message) {
+    final lower = message.toLowerCase();
+    return lower.contains('slot') && lower.contains('filled');
+  }
+
+  void _showSlotFilledDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Slot not available'),
+        content: const Text(
+          'The slot is filled. Another exam is already scheduled for this class, section, date and time.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Map<String, dynamic> _examinationToJson(Examination exam) {
     // Combine date and time into a single DateTime for Exam_Date
     final examDateTime = DateTime(
@@ -540,16 +563,26 @@ class _ExaminationManagementPageState
           throw Exception('Failed to parse created examination');
         }
       } else {
-        throw Exception(response.error ?? 'Failed to create examination');
+        final err = response.error ?? 'Failed to create examination';
+        if (_isSlotFilledError(err)) {
+          if (mounted) _showSlotFilledDialog();
+          return;
+        }
+        throw Exception(err);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error adding examination: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        final msg = e.toString();
+        if (_isSlotFilledError(msg)) {
+          _showSlotFilledDialog();
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Error adding examination: $msg'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
       }
     } finally {
       if (mounted) {
@@ -640,7 +673,13 @@ class _ExaminationManagementPageState
               }
             }
           } else {
-            throw Exception(response.error ?? 'Failed to update');
+            final err = response.error ?? 'Failed to update';
+            if (mounted && _isSlotFilledError(err)) {
+              Navigator.of(context).pop(context); // close edit dialog
+              _showSlotFilledDialog();
+            } else {
+              throw Exception(err);
+            }
           }
         },
       ),
@@ -817,42 +856,49 @@ class _StatsOverview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 24),
-      child: GridView.count(
-        crossAxisCount: 4,
-        childAspectRatio: 1.0,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisSpacing: 20,
-        mainAxisSpacing: 20,
-        children: [
-          _StatCard(
-            label: 'Total Exams',
-            value: '${stats['total']}',
-            icon: '📝',
-            color: const Color(0xFF667EEA),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final crossAxisCount = w < 400 ? 1 : w < 600 ? 2 : w < 900 ? 3 : 4;
+        final childAspectRatio = w < 400 ? 2.0 : w < 600 ? 1.3 : 1.0;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 24),
+          child: GridView.count(
+            crossAxisCount: crossAxisCount,
+            childAspectRatio: childAspectRatio,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            children: [
+              _StatCard(
+                label: 'Total Exams',
+                value: '${stats['total']}',
+                icon: '📝',
+                color: const Color(0xFF667EEA),
+              ),
+              _StatCard(
+                label: 'Upcoming',
+                value: '${stats['upcoming']}',
+                icon: '📅',
+                color: Colors.orange,
+              ),
+              _StatCard(
+                label: 'Completed',
+                value: '${stats['completed']}',
+                icon: '✅',
+                color: Colors.green,
+              ),
+              _StatCard(
+                label: 'Avg Marks',
+                value: '${stats['avg']}%',
+                icon: '📈',
+                color: Colors.blue,
+              ),
+            ],
           ),
-          _StatCard(
-            label: 'Upcoming',
-            value: '${stats['upcoming']}',
-            icon: '📅',
-            color: Colors.orange,
-          ),
-          _StatCard(
-            label: 'Completed',
-            value: '${stats['completed']}',
-            icon: '✅',
-            color: Colors.green,
-          ),
-          _StatCard(
-            label: 'Avg Marks',
-            value: '${stats['avg']}%',
-            icon: '📈',
-            color: Colors.blue,
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

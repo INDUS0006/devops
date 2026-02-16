@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:core/api/auth_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:management_org/financial_dashboard.dart'; // Import FinancialDashboardPage
+import 'package:management_org/main.dart' as management;
 import 'create_password.dart';
 import 'forgot_password_flow.dart';
 
@@ -426,9 +426,14 @@ class _FinancialLoginPageState extends State<FinancialLoginPage> {
   }
 
   void _navigateToDashboard() {
-    Navigator.pushNamedAndRemoveUntil(
+    // Open management app with financial dashboard as initial screen (financial portal)
+    Navigator.pushAndRemoveUntil(
       context,
-      '/financial-dashboard',
+      MaterialPageRoute(
+        builder: (context) => const management.SchoolManagementApp(
+          initialRoute: '/financial-dashboard',
+        ),
+      ),
       (route) => false,
     );
   }

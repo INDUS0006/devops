@@ -1498,9 +1498,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20.0),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Dashboard Title Section (Gradient Text simulated with ShaderMask)
@@ -1601,6 +1602,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
             const SizedBox(height: 100), // Space for floating button
           ],
+        ),
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(

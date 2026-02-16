@@ -30,6 +30,7 @@ router.register(r'timetables', views.TimetableViewSet, basename='timetable')
 router.register(r'galleries', views.GalleryViewSet, basename='gallery')
 router.register(r'push-notification-logs', views.PushNotificationLogViewSet, basename='push_notification_log')
 router.register(r'curriculum', views.CurriculumViewSet, basename='curriculum')
+router.register(r'dashboard', views.DashboardViewSet, basename='dashboard')
 router.register(r'study-materials', views.StudyMaterialViewSet, basename='studymaterial')
 router.register(r'rti-documents', views.RTIDocumentViewSet, basename='rti-document')
 

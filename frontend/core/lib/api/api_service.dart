@@ -505,16 +505,36 @@ class ApiService {
       
       // Parse response
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final data = jsonDecode(response.body);
-        return ApiResponse.success(data: data);
+        try {
+          final data = jsonDecode(response.body);
+          return ApiResponse.success(data: data);
+        } catch (_) {
+          return ApiResponse.error(
+            'Server returned success but invalid JSON (status ${response.statusCode})',
+            statusCode: response.statusCode,
+          );
+        }
       } else {
-        final errorData = jsonDecode(response.body);
-        return ApiResponse.error(
-          errorData['detail']?.toString() ?? 
-          errorData['message']?.toString() ?? 
-          'Upload failed with status ${response.statusCode}',
-          data: errorData,
-        );
+        String errorMessage = 'Upload failed with status ${response.statusCode}';
+        try {
+          final errorData = jsonDecode(response.body);
+          if (errorData is Map) {
+            errorMessage = errorData['detail']?.toString() ??
+                errorData['message']?.toString() ??
+                errorMessage;
+          }
+        } catch (_) {
+          // Non-JSON error body (e.g. HTML or plain text)
+          if (response.body.isNotEmpty) {
+            final firstLine = response.body.split('\n').first.trim();
+            if (firstLine.length > 200) {
+              errorMessage = 'Server error (${response.statusCode}): ${firstLine.substring(0, 200)}...';
+            } else {
+              errorMessage = 'Server error (${response.statusCode}): $firstLine';
+            }
+          }
+        }
+        return ApiResponse.error(errorMessage, statusCode: response.statusCode);
       }
     } catch (e) {
       return ApiResponse.error("Upload error: ${e.toString()}");

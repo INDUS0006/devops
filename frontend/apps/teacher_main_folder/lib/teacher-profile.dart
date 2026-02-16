@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 import 'services/api_service.dart' as api;
 import 'package:core/api/api_service.dart' as core_api;
 import 'package:core/api/auth_service.dart';
 import 'package:main_login/main.dart' as main_login;
-// image_picker removed for emulator/demo builds. Image picking is simulated.
 
 void main() {
   runApp(const TeacherProfileApp());
@@ -280,32 +280,52 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
   }
 
   Future<void> _pickImage() async {
-    // In emulator/demo builds we don't use the native image picker plugin.
-    // Show a dialog to simulate image selection.
-    final confirmed = await showDialog<bool>(
+    final picker = ImagePicker();
+    final XFile? picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+    if (picked == null || !mounted) return;
+    final nav = Navigator.of(context, rootNavigator: true);
+    showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Simulate Image Pick'),
-        content: const Text('Select a sample profile image (simulated).'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+      barrierDismissible: false,
+      useRootNavigator: true,
+      builder: (ctx) => const Center(
+        child: Card(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(height: 16),
+                Text('Loading...'),
+              ],
+            ),
           ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Use Sample'),
-          ),
-        ],
+        ),
       ),
     );
-    if (confirmed == true) {
-      setState(() {
-        _profileImage = null; // keep null but indicate selection via snackbar
-      });
-      _show('Sample image selected (simulated).');
-    } else {
-      _show('No image selected.');
+    try {
+      final bytes = await picked.readAsBytes();
+      final filename = picked.name.isNotEmpty ? picked.name : 'profile_photo.jpg';
+      final updated = await api.ApiService.updateTeacherProfilePhoto(bytes, filename);
+      if (!mounted) return;
+      nav.pop();
+      if (updated != null) {
+        _profileImage = null;
+        profilePhotoUrl = updated['profile_photo_url'] ?? updated['profile_photo'];
+        setState(() {});
+        _show('Profile updated successfully');
+      } else {
+        _show('Failed to update photo.');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      nav.pop();
+      _show('Failed to update photo.');
     }
   }
 
@@ -356,17 +376,19 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
             style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
           ),
         ),
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(_error ?? 'Error loading profile'),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: _loadTeacherData,
-                child: const Text('Retry'),
-              ),
-            ],
+        body: SafeArea(
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(_error ?? 'Error loading profile'),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: _loadTeacherData,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -396,9 +418,10 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
         ),
         elevation: 0,
       ),
-      body: Container(
-        color: const Color(0xFFF0F2F5),
-        child: Stack(
+      body: SafeArea(
+        child: Container(
+          color: const Color(0xFFF0F2F5),
+          child: Stack(
           children: [
             SingleChildScrollView(
               padding: const EdgeInsets.symmetric(vertical: 24),
@@ -459,6 +482,7 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -584,8 +608,13 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
                 child: CircleAvatar(
                   radius: 60,
                   backgroundColor: const Color(0xFFF8FAFC),
-                  backgroundImage: _profileImage != null ? FileImage(_profileImage!) : null,
-                  child: _profileImage == null
+                  backgroundImage: _profileImage != null
+                      ? FileImage(_profileImage!)
+                      : (profilePhotoUrl != null && profilePhotoUrl!.isNotEmpty
+                          ? NetworkImage(profilePhotoUrl!)
+                          : null),
+                  child: _profileImage == null &&
+                          (profilePhotoUrl == null || profilePhotoUrl!.isEmpty)
                       ? const Icon(Icons.person_outline_rounded, color: Color(0xFF6366F1), size: 50)
                       : null,
                 ),
@@ -1023,11 +1052,12 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
     if (!mounted) return;
     showDialog(
       context: context,
+      useRootNavigator: true,
       builder: (ctx) => AlertDialog(
         content: Text(msg),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.of(ctx, rootNavigator: true).pop(),
             child: const Text('OK'),
           ),
         ],
@@ -1233,17 +1263,16 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
                               ),
                             );
                             
-                            // Wait for 2 seconds then logout and redirect
+                            // Capture root navigator before delay (context invalid after async gap)
+                            final rootNav = Navigator.of(this.context, rootNavigator: true);
                             Future.delayed(const Duration(seconds: 2), () async {
                               await AuthService().logout();
-                              if (mounted) {
-                                Navigator.of(this.context, rootNavigator: true).pushAndRemoveUntil(
-                                  MaterialPageRoute(
-                                    builder: (_) => const main_login.LoginScreen(),
-                                  ),
-                                  (_) => false,
-                                );
-                              }
+                              rootNav.pushAndRemoveUntil(
+                                MaterialPageRoute(
+                                  builder: (_) => const main_login.LoginScreen(),
+                                ),
+                                (_) => false,
+                              );
                             });
                           }
                         } else {

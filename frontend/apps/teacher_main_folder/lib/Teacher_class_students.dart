@@ -1,43 +1,21 @@
 import 'package:flutter/material.dart';
 import 'services/api_service.dart';
-import 'dart:math';
 import 'package:main_login/main.dart' as main_login;
 
 // --- Data Structures ---
-class ClassInfo {
-  final String name;
-  final String subject;
-  final int totalStudents;
-  final int attendance;
-
-  ClassInfo({
-    required this.name,
-    required this.subject,
-    required this.totalStudents,
-    required this.attendance,
-  });
-
-  static ClassInfo get mock => ClassInfo(
-    name: 'Class 10A',
-    subject: 'Advanced Mathematics',
-    totalStudents: 32,
-    attendance: 92,
-  );
-}
-
 class Student {
   final String id;
   final String name;
-  int attendance;
-  double grade;
-  String status;
+  final double attendanceMonthlyPct;
+  final double attendanceHalfYearlyPct;
+  final double attendanceYearlyPct;
 
   Student({
     required this.id,
     required this.name,
-    required this.attendance,
-    required this.grade,
-    required this.status,
+    required this.attendanceMonthlyPct,
+    required this.attendanceHalfYearlyPct,
+    required this.attendanceYearlyPct,
   });
 }
 
@@ -80,9 +58,13 @@ class StudentDashboardScreen extends StatefulWidget {
 }
 
 class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
-  ClassInfo classInfo = ClassInfo.mock;
   List<Student> allStudents = [];
+  int totalClassStudents = 0;
+  double classAverageAttendance = 0.0;
+  String className = '';
+  String section = '';
   bool isLoading = true;
+  bool isAssigned = false;
 
   @override
   void initState() {
@@ -93,38 +75,56 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   void _loadData() async {
     setState(() => isLoading = true);
     try {
-      // Logic for fetching classes and then students for the first class if none selected
-      final classes = await ApiService.fetchTeacherClasses();
-      if (classes.isNotEmpty) {
-        final firstClassId = int.tryParse(classes.first['id'].toString()) ?? 0;
-        final studentsData = await ApiService.fetchClassStudents(firstClassId);
-        
+      // Prefer teacher's assigned class (class_teacher_class/section); fallback to first class from list
+      Map<String, dynamic>? summary = await ApiService.fetchMyClassSummary();
+      if (summary == null || (summary['total_students'] as int? ?? 0) == 0) {
+        final classes = await ApiService.fetchTeacherClasses();
+        if (classes.isNotEmpty) {
+          final firstClassId = int.tryParse(classes.first['id'].toString()) ?? 0;
+          summary = await ApiService.fetchClassSummary(firstClassId);
+        }
+      }
+      if (summary != null) {
+        final total = summary['total_students'] as int? ?? 0;
+        final classAvg = (summary['class_average_attendance'] as num?)?.toDouble() ?? 0.0;
+        final cName = summary['class_name']?.toString() ?? '';
+        final sec = summary['section']?.toString() ?? '';
+        final list = summary['students'] as List<dynamic>? ?? [];
         List<Student> fetchedStudents = [];
-        for (var s in studentsData) {
-          final studentObj = s['student'] ?? s;
+        for (var s in list) {
+          final m = s is Map ? Map<String, dynamic>.from(s) : <String, dynamic>{};
           fetchedStudents.add(
             Student(
-              id: studentObj['student_id'] ?? studentObj['id']?.toString() ?? 'N/A',
-              name: studentObj['student_name'] ?? studentObj['name'] ?? 'Unknown',
-              attendance: 0, // Should be fetched from attendance API
-              grade: 0.0,    // Should be fetched from results API
-              status: 'present',
+              id: m['student_id']?.toString() ?? m['id']?.toString() ?? 'N/A',
+              name: m['name']?.toString() ?? 'Unknown',
+              attendanceMonthlyPct: (m['attendance_monthly_pct'] as num?)?.toDouble() ?? 0.0,
+              attendanceHalfYearlyPct: (m['attendance_half_yearly_pct'] as num?)?.toDouble() ?? 0.0,
+              attendanceYearlyPct: (m['attendance_yearly_pct'] as num?)?.toDouble() ?? 0.0,
             ),
           );
         }
-        
         setState(() {
+          isAssigned = true;
+          totalClassStudents = total;
+          classAverageAttendance = classAvg;
+          className = cName;
+          section = sec;
           allStudents = fetchedStudents;
           isLoading = false;
         });
       } else {
         setState(() {
+          isAssigned = false;
+          totalClassStudents = 0;
+          classAverageAttendance = 0.0;
+          className = '';
+          section = '';
           allStudents = [];
           isLoading = false;
         });
       }
     } catch (e) {
-      debugPrint('Error loading students: $e');
+      debugPrint('Error loading class summary: $e');
       setState(() => isLoading = false);
     }
   }
@@ -141,7 +141,10 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           ),
         ),
         content: Text(
-          'ID: ${student.id}\nAttendance: ${student.attendance}%\nGrade: ${student.grade.toStringAsFixed(1)}%',
+          'ID: ${student.id}\n'
+          'Monthly attendance: ${student.attendanceMonthlyPct.toStringAsFixed(1)}%\n'
+          'Half-yearly attendance: ${student.attendanceHalfYearlyPct.toStringAsFixed(1)}%\n'
+          'Yearly attendance: ${student.attendanceYearlyPct.toStringAsFixed(1)}%',
           style: const TextStyle(color: Color(0xFF222222)),
         ),
         actions: [
@@ -160,23 +163,65 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     );
   }
 
-  void _addGrade(BuildContext context, Student student) {
-    double newGrade = (Random().nextDouble() * 5 + 85);
-    setState(() {
-      student.grade = newGrade;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Grade updated for ${student.name}: ${newGrade.toStringAsFixed(1)}%',
-        ),
-        duration: const Duration(seconds: 1),
-      ),
-    );
-  }
-
   void _goBack() {
     Navigator.of(context).pop();
+  }
+
+  Widget _buildSummaryCard(String label, String value, {String? subtitle}) {
+    return Container(
+      height: 118,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [
+          BoxShadow(color: Colors.black12, blurRadius: 5, offset: Offset(0, 2)),
+        ],
+        border: const Border(
+          left: BorderSide(color: Color(0xFF6A11CB), width: 4),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF555555),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (subtitle != null && subtitle.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF6A11CB),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          Text(
+            value,
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 22,
+              color: Color(0xFF111111),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _logout() {
@@ -207,47 +252,6 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           ],
         );
       },
-    );
-  }
-
-  Widget _buildClassDetailItem(String label, String value) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 5,
-              offset: Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 14,
-                color: Color(0xFF222222),
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.3,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              value,
-              style: const TextStyle(
-                fontWeight: FontWeight.w900,
-                fontSize: 20,
-                color: Color(0xFF000000),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -290,125 +294,33 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                     onPressed: _goBack,
                     tooltip: 'Back',
                   ),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        'Teacher Class Students',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          shadows: [
-                            Shadow(
-                              offset: Offset(1, 1),
-                              blurRadius: 2,
-                              color: Colors.black38,
-                            ),
-                          ],
+                  const Text(
+                    'Class Students',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      shadows: [
+                        Shadow(
+                          offset: Offset(1, 1),
+                          blurRadius: 2,
+                          color: Colors.black38,
                         ),
-                        textAlign: TextAlign.center,
-                      ),
+                      ],
                     ),
                   ),
-                  const SizedBox.shrink(),
                 ],
               ),
             ),
           ),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20.0),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // --- Header ---
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Class Students',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF111111),
-                  ),
-                ),
-                ElevatedButton.icon(
-                  onPressed: _goBack,
-                  icon: const Icon(Icons.arrow_back, size: 18),
-                  label: const Text(
-                    'Back to Classes',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF6A11CB),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 10,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 25),
-
-            // --- Class Info ---
-            Container(
-              padding: const EdgeInsets.all(20),
-              margin: const EdgeInsets.only(bottom: 30),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(15),
-                boxShadow: const [
-                  BoxShadow(color: Colors.black12, blurRadius: 5),
-                ],
-                border: const Border(
-                  left: BorderSide(color: Color(0xFF6A11CB), width: 5),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    classInfo.name,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF111111),
-                    ),
-                  ),
-                  Text(
-                    classInfo.subject,
-                    style: const TextStyle(
-                      color: Color(0xFF6A11CB),
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 15),
-                  Row(
-                    children: [
-                      _buildClassDetailItem(
-                        'Total Students',
-                        '${classInfo.totalStudents}',
-                      ),
-                      const SizedBox(width: 12),
-                      _buildClassDetailItem(
-                        'Average Attendance',
-                        '${classInfo.attendance}%',
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // --- Student Cards ---
             if (isLoading)
               const Center(
                 child: Column(
@@ -426,26 +338,68 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                   ],
                 ),
               )
-            else
-              ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: allStudents.length,
-                itemBuilder: (context, index) {
-                  final student = allStudents[index];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 20.0),
-                    child: StudentCard(
-                      student: student,
-                      onViewDetails: () =>
-                          _showStudentDetails(context, student),
-                      onAddGrade: () => _addGrade(context, student),
+            else if (!isAssigned)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32.0),
+                  child: Text(
+                    '(The class is not assigned)',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF555555),
                     ),
-                  );
-                },
+                  ),
+                ),
+              )
+            else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Summary: total students & class average attendance
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildSummaryCard(
+                        'Total Students',
+                        '$totalClassStudents',
+                        subtitle: (className.isNotEmpty || section.isNotEmpty)
+                            ? [
+                                if (className.isNotEmpty) className,
+                                if (section.isNotEmpty)
+                                  section.toLowerCase().startsWith('section') ? section : 'Section $section',
+                              ].join(' - ')
+                            : null,
+                      ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _buildSummaryCard('Class Average Attendance', '${classAverageAttendance.toStringAsFixed(1)}%'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  ListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: allStudents.length,
+                    itemBuilder: (context, index) {
+                      final student = allStudents[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 20.0),
+                        child: StudentCard(
+                          student: student,
+                          onViewDetails: () =>
+                              _showStudentDetails(context, student),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ),
           ],
         ),
+      ),
       ),
       ),
     );
@@ -456,13 +410,11 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 class StudentCard extends StatelessWidget {
   final Student student;
   final VoidCallback onViewDetails;
-  final VoidCallback onAddGrade;
 
   const StudentCard({
     super.key,
     required this.student,
     required this.onViewDetails,
-    required this.onAddGrade,
   });
 
   Widget _buildDetailItem(
@@ -473,7 +425,7 @@ class StudentCard extends StatelessWidget {
   }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(10),
@@ -486,22 +438,24 @@ class StudentCard extends StatelessWidget {
           ],
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(
               label,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 12,
                 color: labelColor.withValues(alpha: 0.9),
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0.3,
               ),
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 3),
             Text(
               value,
               style: TextStyle(
                 fontWeight: FontWeight.w900,
-                fontSize: 20,
+                fontSize: 16,
                 color: valueColor ?? const Color(0xFF000000),
                 letterSpacing: 0.2,
               ),
@@ -514,30 +468,24 @@ class StudentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color statusColor = student.status == 'present'
-        ? Colors.green
-        : Colors.red;
-    final String statusText = student.status == 'present'
-        ? 'Present'
-        : 'Absent';
-
     return Card(
       elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Container(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: const Color(0xFFF9F9FB),
-          borderRadius: BorderRadius.circular(15),
-          border: Border(left: BorderSide(color: statusColor, width: 5)),
+          borderRadius: BorderRadius.circular(12),
+          border: const Border(left: BorderSide(color: Color(0xFF6A11CB), width: 4)),
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               student.name,
               style: const TextStyle(
-                fontSize: 18,
+                fontSize: 16,
                 fontWeight: FontWeight.w800,
                 color: Color(0xFF111111),
               ),
@@ -547,44 +495,33 @@ class StudentCard extends StatelessWidget {
               style: const TextStyle(
                 color: Color(0xFF6A11CB),
                 fontWeight: FontWeight.w700,
-                fontSize: 13,
+                fontSize: 12,
               ),
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 10),
             Row(
               children: [
                 _buildDetailItem(
-                  'Attendance',
-                  '${student.attendance}%',
+                  'Monthly',
+                  '${student.attendanceMonthlyPct.toStringAsFixed(1)}%',
                   const Color(0xFF555555),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 _buildDetailItem(
-                  'Grade',
-                  student.grade.toStringAsFixed(1),
+                  'Half-yearly',
+                  '${student.attendanceHalfYearlyPct.toStringAsFixed(1)}%',
                   const Color(0xFF555555),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 _buildDetailItem(
-                  'Status',
-                  statusText,
+                  'Yearly',
+                  '${student.attendanceYearlyPct.toStringAsFixed(1)}%',
                   const Color(0xFF555555),
-                  valueColor: statusColor,
                 ),
               ],
             ),
-            const SizedBox(height: 15),
-            Row(
-              children: [
-                _buildActionButton(
-                  'View',
-                  const Color(0xFF6A11CB),
-                  onViewDetails,
-                ),
-                const SizedBox(width: 10),
-                _buildActionButton('Add', Colors.green, onAddGrade),
-              ],
-            ),
+            const SizedBox(height: 10),
+            _buildActionButton('View details', const Color(0xFF6A11CB), onViewDetails),
           ],
         ),
       ),
@@ -596,18 +533,19 @@ class StudentCard extends StatelessWidget {
     Color baseColor,
     VoidCallback onPressed,
   ) {
-    return Expanded(
+    return SizedBox(
+      width: double.infinity,
       child: ElevatedButton(
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: baseColor,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(vertical: 8),
         ),
         child: Text(
           text,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
         ),
       ),
     );

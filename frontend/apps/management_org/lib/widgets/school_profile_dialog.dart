@@ -642,17 +642,16 @@ class _SchoolProfileDialogState extends State<SchoolProfileDialog> {
                               ),
                             );
                             
-                            // Wait for 2 seconds then logout and redirect
+                            // Capture root navigator before delay (context invalid after async gap)
+                            final rootNav = Navigator.of(this.context, rootNavigator: true);
                             Future.delayed(const Duration(seconds: 2), () async {
                               await AuthService().logout();
-                              if (mounted) {
-                                Navigator.of(this.context, rootNavigator: true).pushAndRemoveUntil(
-                                  MaterialPageRoute(
-                                    builder: (_) => const main_login.LoginScreen(),
-                                  ),
-                                  (_) => false,
-                                );
-                              }
+                              rootNav.pushAndRemoveUntil(
+                                MaterialPageRoute(
+                                  builder: (_) => const main_login.LoginScreen(),
+                                ),
+                                (_) => false,
+                              );
                             });
                           }
                         } else {

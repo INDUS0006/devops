@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'services/api_service.dart' as api;
-// Needed for SystemMouseCursors
 
 // -------------------------------------------------------------------------
 // 0. UTILITY FUNCTION TO CREATE CUSTOM MATERIAL COLOR
@@ -296,42 +296,181 @@ class AcademicsPage extends StatefulWidget {
 }
 
 class _AcademicsPageState extends State<AcademicsPage> {
-  Subject selectedSubject = mockSubjects.first;
-  List<Exam> _exams = [];
+  Subject? selectedSubject;
+  List<Exam> _managementExams = [];
+  List<Exam> _teacherExams = [];
   bool _isLoadingExams = true;
+  List<dynamic> _grades = [];
+  double? _attendancePercentage;
+  bool _isLoadingData = true;
+  List<Subject> _subjectsFromGrades = [];
+  String? _studentId;
+
+  static Exam _mapToExam(Map<String, dynamic> e) {
+    return Exam(
+      subject: e['subject'] ?? e['title'] ?? 'Unknown',
+      examType: e['examType'] ?? 'Exam',
+      score: (e['score'] is int) ? e['score'] as int : (double.tryParse(e['score'].toString())?.toInt() ?? 0),
+      grade: e['grade'] ?? '-',
+      date: e['date'] ?? '',
+      status: e['status'] ?? 'pending',
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _fetchExams();
+    _resolveStudentId();
+  }
+
+  Future<void> _resolveStudentId() async {
+    String? id = widget.studentId;
+    if (id == null || id.isEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        id = prefs.getString('selected_student_id');
+      } catch (_) {}
+    }
+    if (mounted) {
+      setState(() => _studentId = id);
+      _loadData();
+      _fetchExams();
+    }
+  }
+
+  /// Load grades and attendance from API and build subject list.
+  Future<void> _loadData() async {
+    setState(() => _isLoadingData = true);
+    try {
+      final results = await Future.wait([
+        api.ApiService.fetchStudentResults(),
+        _studentId != null
+            ? api.ApiService.fetchAttendanceHistory(studentId: _studentId)
+            : Future<Map<String, dynamic>?>.value(null),
+      ]);
+      final gradesRaw = results[0] as List<dynamic>;
+      final attendanceData = results[1] as Map<String, dynamic>?;
+      final List<Map<String, dynamic>> grades = gradesRaw
+          .map((e) => e is Map ? Map<String, dynamic>.from(e) : <String, dynamic>{})
+          .where((e) => e.isNotEmpty)
+          .toList();
+
+      double? attPct;
+      if (attendanceData != null &&
+          attendanceData['stats'] is Map &&
+          (attendanceData['stats'] as Map).containsKey('percentage')) {
+        final pct = (attendanceData['stats'] as Map)['percentage'];
+        if (pct != null) attPct = (pct is num) ? pct.toDouble() : double.tryParse(pct.toString());
+      }
+
+      // Build one Subject per subject name (latest grade per subject)
+      final Map<String, Map<String, dynamic>> bySubject = {};
+      for (final g in grades) {
+        final subjectName = g['subject']?.toString() ?? 'Unknown';
+        final dateStr = g['date']?.toString();
+        if (bySubject.containsKey(subjectName)) {
+          final existing = bySubject[subjectName]!;
+          final existingDate = existing['date']?.toString() ?? '';
+          if (dateStr != null && dateStr.compareTo(existingDate) > 0) {
+            bySubject[subjectName] = g;
+          }
+        } else {
+          bySubject[subjectName] = g;
+        }
+      }
+
+      final subjects = <Subject>[];
+      for (final e in bySubject.values) {
+        final scoreVal = e['score'];
+        final totalVal = e['total_marks'];
+        int scorePct = 0;
+        if (scoreVal != null && totalVal != null) {
+          final s = (scoreVal is num) ? scoreVal.toDouble() : double.tryParse(scoreVal.toString());
+          final t = (totalVal is num) ? totalVal.toDouble() : double.tryParse(totalVal.toString());
+          if (s != null && t != null && t > 0) scorePct = (s / t * 100).round();
+        } else if (scoreVal != null) {
+          scorePct = (scoreVal is int) ? scoreVal : (double.tryParse(scoreVal.toString())?.round() ?? 0);
+        }
+        final grade = e['grade']?.toString() ?? '—';
+        final teacher = e['teacher']?.toString() ?? '—';
+        final examType = e['examType']?.toString() ?? 'Exam';
+        final dateStr = e['date']?.toString() ?? '';
+        String nextExam = '—';
+        if (dateStr.isNotEmpty) {
+          try {
+            final dt = DateTime.parse(dateStr);
+            nextExam = '${examType} (${_formatDate(dt)})';
+          } catch (_) {}
+        }
+        subjects.add(Subject(
+          name: e['subject']?.toString() ?? 'Unknown',
+          grade: grade,
+          score: scorePct,
+          progress: scorePct,
+          teacher: teacher,
+          lastExam: '${examType} (${scorePct}%)',
+          nextExam: nextExam,
+          email: '—',
+          phone: '—',
+          office: '—',
+          schedule: '—',
+          assignments: 0,
+          completed: 0,
+          attendance: 0,
+          topics: [],
+          resources: [],
+        ));
+      }
+      subjects.sort((a, b) => a.name.compareTo(b.name));
+
+      if (mounted) {
+        setState(() {
+          _grades = grades;
+          _attendancePercentage = attPct;
+          _subjectsFromGrades = subjects;
+          selectedSubject = subjects.isNotEmpty ? subjects.first : null;
+          _isLoadingData = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading academics data: $e');
+      if (mounted) {
+        setState(() {
+          _grades = [];
+          _subjectsFromGrades = [];
+          selectedSubject = null;
+          _isLoadingData = false;
+        });
+      }
+    }
+  }
+
+  static String _formatDate(DateTime d) {
+    const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec';
+    final i = (d.month - 1) * 4;
+    return '${months.substring(i, i + 3)} ${d.day}';
   }
 
   Future<void> _fetchExams() async {
-    if (widget.studentId == null) {
-      setState(() {
+    final sid = _studentId ?? widget.studentId;
+    if (sid == null || sid.isEmpty) {
+      if (mounted) setState(() {
         _isLoadingExams = false;
-        // Keep mock exams if no studentId provided? Or clear them?
-        // User wants to remove dummy data.
-        _exams = []; 
+        _managementExams = [];
+        _teacherExams = [];
       });
       return;
     }
 
     try {
-      final data = await api.ApiService.fetchStudentExams(studentId: widget.studentId!);
+      final data = await api.ApiService.fetchStudentExams(studentId: sid);
       if (data != null) {
-        final List<Exam> fetchedExams = data.map((e) => Exam(
-          subject: e['subject'] ?? 'Unknown',
-          examType: e['examType'] ?? 'Exam',
-          score: (e['score'] is int) ? e['score'] : (double.tryParse(e['score'].toString())?.toInt() ?? 0),
-          grade: e['grade'] ?? '-',
-          date: e['date'] ?? '',
-          status: e['status'] ?? 'pending',
-        )).toList();
-        
+        final management = data.where((e) => e['source'] == 'management').map((e) => _mapToExam(Map<String, dynamic>.from(e as Map))).toList();
+        final teacher = data.where((e) => e['source'] != 'management').map((e) => _mapToExam(Map<String, dynamic>.from(e as Map))).toList();
         if (mounted) {
           setState(() {
-            _exams = fetchedExams;
+            _managementExams = management;
+            _teacherExams = teacher;
             _isLoadingExams = false;
           });
         }
@@ -650,88 +789,6 @@ class _AcademicsPageState extends State<AcademicsPage> {
     );
   }
 
-  void _showGoalDetailsModal(AcademicGoal goal) {
-    Color statusColor = goal.status == 'completed' ? Colors.green : Colors.blue;
-
-    Widget buildModalDetailRow(String label, String value, IconData icon) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8.0),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 20,
-              color: Theme.of(context).primaryColor.withValues(alpha: 0.8),
-            ),
-            const SizedBox(width: 10),
-            Text(label, style: const TextStyle(color: Color(0xff666666))),
-            const Spacer(),
-            Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
-          ],
-        ),
-      );
-    }
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => Container(
-        padding: const EdgeInsets.all(25),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '🎯 ${goal.title}',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: statusColor,
-              ),
-            ),
-            const Divider(height: 20),
-
-            buildModalDetailRow(
-              "Current Status",
-              goal.status.toUpperCase(),
-              Icons.timeline,
-            ),
-            buildModalDetailRow("Target Goal", goal.target, Icons.arrow_upward),
-            buildModalDetailRow(
-              "Current Progress",
-              goal.current,
-              Icons.bar_chart,
-            ),
-            buildModalDetailRow(
-              "Deadline",
-              goal.deadline,
-              Icons.calendar_month,
-            ),
-
-            const SizedBox(height: 30),
-
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: () =>
-                    _showSnackbar('Editing goal for ${goal.title}'),
-                icon: const Icon(Icons.edit, color: Colors.white),
-                label: const Text(
-                  'Modify Goal',
-                  style: TextStyle(color: Colors.white),
-                ),
-                style: ElevatedButton.styleFrom(backgroundColor: statusColor),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   // -------------------------------------------------------------------------
   // 6. WIDGET BUILDERS
   // -------------------------------------------------------------------------
@@ -751,12 +808,25 @@ class _AcademicsPageState extends State<AcademicsPage> {
   }
 
   Widget _buildStatsGrid() {
-    const totalGPA = '3.8';
-    const classRank = '5';
-    const attendance = '95%';
-    final subjectsCount = mockSubjects.length.toString();
     final primaryColor = Theme.of(context).primaryColor;
     final secondaryColor = Theme.of(context).colorScheme.secondary;
+    final avgScore = _grades.isEmpty
+        ? null
+        : _grades.fold<double>(0, (sum, g) {
+            final s = g['score'];
+            final t = g['total_marks'];
+            if (s != null && t != null && t is num && t > 0) {
+              final snum = (s is num) ? s.toDouble() : double.tryParse(s.toString());
+              final tnum = t.toDouble();
+              if (snum != null) return sum + (snum / tnum * 100);
+            }
+            return sum;
+          }) / _grades.length;
+    final totalGPA = (avgScore != null) ? (avgScore / 25).clamp(0.0, 4.0).toStringAsFixed(1) : '—';
+    final attendance = _attendancePercentage != null
+        ? '${_attendancePercentage!.round()}%'
+        : '—';
+    final subjectsCount = _subjectsFromGrades.length.toString();
 
     final stats = [
       {
@@ -768,7 +838,7 @@ class _AcademicsPageState extends State<AcademicsPage> {
       },
       {
         'emoji': '🏆',
-        'value': classRank,
+        'value': '—',
         'label': 'Class Rank',
         'color': secondaryColor,
         'borderColor': secondaryColor,
@@ -873,13 +943,29 @@ class _AcademicsPageState extends State<AcademicsPage> {
   }
 
   Widget _buildSubjectPerformanceList() {
+    if (_subjectsFromGrades.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        child: const Center(
+          child: Text(
+            'No grade data yet. Grades will appear here once recorded.',
+            style: TextStyle(color: Color(0xff666666), fontSize: 15),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
     return ListView.builder(
-      // Corrected settings for nesting ListView:
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: mockSubjects.length,
+      itemCount: _subjectsFromGrades.length,
       itemBuilder: (context, index) {
-        final subject = mockSubjects[index];
+        final subject = _subjectsFromGrades[index];
         return _subjectCard(subject);
       },
     );
@@ -891,7 +977,10 @@ class _AcademicsPageState extends State<AcademicsPage> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: InkWell(
-                    onTap: () => _showSubjectDetailsModal(subject),
+        onTap: () {
+          setState(() => selectedSubject = subject);
+          _showSubjectDetailsModal(subject);
+        },
         borderRadius: BorderRadius.circular(12),
         child: Container(
           margin: const EdgeInsets.only(bottom: 12),
@@ -991,7 +1080,8 @@ class _AcademicsPageState extends State<AcademicsPage> {
     if (_isLoadingExams) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_exams.isEmpty) {
+    final hasAny = _managementExams.isNotEmpty || _teacherExams.isNotEmpty;
+    if (!hasAny) {
       return Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
@@ -1003,12 +1093,45 @@ class _AcademicsPageState extends State<AcademicsPage> {
       );
     }
 
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          "The Exam From Management Side",
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF333333)),
+        ),
+        const SizedBox(height: 10),
+        if (_managementExams.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: Text("No exams from management", style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          )
+        else
+          _examListBuilder(_managementExams),
+        const SizedBox(height: 20),
+        const Text(
+          "The Exam From Teacher Side",
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF333333)),
+        ),
+        const SizedBox(height: 10),
+        if (_teacherExams.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: Text("No exams from teacher", style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+          )
+        else
+          _examListBuilder(_teacherExams),
+      ],
+    );
+  }
+
+  Widget _examListBuilder(List<Exam> exams) {
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: _exams.length,
+      itemCount: exams.length,
       itemBuilder: (context, index) {
-        final exam = _exams[index];
+        final exam = exams[index];
         final scoreColor = _getScoreColor(exam.score);
 
         return MouseRegion(
@@ -1099,126 +1222,49 @@ class _AcademicsPageState extends State<AcademicsPage> {
   }
 
   Widget _buildGoalsList() {
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: mockGoals.length,
-      itemBuilder: (context, index) {
-        final goal = mockGoals[index];
-        final bool isCompleted = goal.status == 'completed';
-        final Color statusColor = isCompleted ? Colors.green : Colors.blue;
-
-        return MouseRegion(
-          cursor: SystemMouseCursors.click,
-            child: InkWell(
-            onTap: () => _showGoalDetailsModal(goal),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border(left: BorderSide(color: statusColor, width: 4)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.grey.shade200,
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          goal.title,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: statusColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          goal.status.toUpperCase(),
-                          style: TextStyle(
-                            color: statusColor,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.track_changes,
-                        size: 14,
-                        color: Color(0xff666666),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          'Target: ${goal.target} | Current: ${goal.current}',
-                          style: const TextStyle(
-                            color: Color(0xff666666),
-                            fontSize: 14,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.calendar_today,
-                        size: 14,
-                        color: Color(0xff666666),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          'Deadline: ${goal.deadline}',
-                          style: const TextStyle(
-                            color: Color(0xff666666),
-                            fontSize: 14,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: const Center(
+        child: Text(
+          'No academic goals set. Goals can be added by your school.',
+          style: TextStyle(color: Color(0xff666666), fontSize: 15),
+          textAlign: TextAlign.center,
+        ),
+      ),
     );
   }
 
-  // --- NEW: Inline Subject Details tab (placed under Academic Goals) ---
+  // --- Inline Subject Details tab (placed under Academic Goals) ---
   Widget _buildSubjectDetailsTab() {
     final subject = selectedSubject;
+    if (subject == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildSectionHeader('📘', 'Subject Details'),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: const Center(
+              child: Text(
+                'Select a subject above to see details.',
+                style: TextStyle(color: Color(0xff666666), fontSize: 15),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final badgeColor = _getGradeColor(subject.grade);
 
     return Column(
@@ -1347,11 +1393,26 @@ class _AcademicsPageState extends State<AcademicsPage> {
     );
   }
 
-  // --- NEW: Performance Summary widget (placed above Quick Actions) ---
+  // --- Performance Summary from API data ---
   Widget _buildPerformanceSummary() {
     const Color start = Color(0xFF7A8EFF);
     const Color end = Color(0xFF667eea);
-    const double fraction = 3.8 / 4.0; // Current Term 3.8 / 4.0
+    double avgPct = 0;
+    if (_grades.isNotEmpty) {
+      for (final g in _grades) {
+        final s = g['score'];
+        final t = g['total_marks'];
+        if (s != null && t != null && t is num && t > 0) {
+          final snum = (s is num) ? s.toDouble() : double.tryParse(s.toString());
+          final tnum = t.toDouble();
+          if (snum != null) avgPct += (snum / tnum * 100);
+        }
+      }
+      avgPct /= _grades.length;
+    }
+    final double fraction = _grades.isEmpty ? 0.0 : (avgPct / 100).clamp(0.0, 1.0);
+    final double gpa = _grades.isEmpty ? 0.0 : (avgPct / 25).clamp(0.0, 4.0);
+    final String status = avgPct >= 90 ? 'Excellent' : (avgPct >= 80 ? 'Good' : (avgPct >= 70 ? 'Average' : 'Needs improvement'));
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1371,18 +1432,16 @@ class _AcademicsPageState extends State<AcademicsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            children: const [
-              Icon(Icons.bar_chart, color: Color(0xFF667eea)),
-              SizedBox(width: 10),
-              Text(
+            children: [
+              const Icon(Icons.bar_chart, color: Color(0xFF667eea)),
+              const SizedBox(width: 10),
+              const Text(
                 'Performance Summary',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ],
           ),
           const SizedBox(height: 12),
-
-          // Inner card
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -1409,9 +1468,9 @@ class _AcademicsPageState extends State<AcademicsPage> {
                         color: Colors.green.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Text(
-                        'Excellent',
-                        style: TextStyle(
+                      child: Text(
+                        status,
+                        style: const TextStyle(
                           color: Colors.green,
                           fontWeight: FontWeight.w700,
                         ),
@@ -1420,23 +1479,13 @@ class _AcademicsPageState extends State<AcademicsPage> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Current Term: 3.8/4.0 GPA',
-                  style: TextStyle(fontSize: 13),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Previous Term: 3.6/4.0 GPA',
-                  style: TextStyle(fontSize: 13),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Improvement: +0.2 GPA',
-                  style: TextStyle(fontSize: 13),
+                Text(
+                  _grades.isEmpty
+                      ? 'No grade data yet'
+                      : 'Current: ${gpa.toStringAsFixed(1)}/4.0 GPA (${avgPct.toStringAsFixed(0)}% avg)',
+                  style: const TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 10),
-
-                // Progress bar with gradient fill
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final width = constraints.maxWidth;
@@ -1457,12 +1506,7 @@ class _AcademicsPageState extends State<AcademicsPage> {
                               width: filled,
                               decoration: const BoxDecoration(
                                 gradient: LinearGradient(colors: [start, end]),
-                                borderRadius: BorderRadius.only(
-                                  topLeft: Radius.circular(8),
-                                  bottomLeft: Radius.circular(8),
-                                  topRight: Radius.circular(8),
-                                  bottomRight: Radius.circular(8),
-                                ),
+                                borderRadius: BorderRadius.all(Radius.circular(8)),
                               ),
                             ),
                           ),
@@ -1578,19 +1622,14 @@ class _AcademicsPageState extends State<AcademicsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    final isWebDesktop = screenWidth > 600;
-    final maxContentWidth = isWebDesktop ? 600.0 : screenWidth;
-
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFF6A67FC),
         elevation: 0,
         toolbarHeight: 60,
-
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Colors.white),
-                onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.pop(context),
           tooltip: 'Back',
           iconSize: 24,
         ),
@@ -1603,65 +1642,51 @@ class _AcademicsPageState extends State<AcademicsPage> {
           ),
         ),
         centerTitle: false,
-        actions: const [
-          SizedBox(width: 8),
-        ],
+        actions: const [SizedBox(width: 8)],
       ),
-
-      body: Center(
-        child: Container(
-          constraints: BoxConstraints(maxWidth: maxContentWidth),
-          child: SingleChildScrollView(
-            padding: EdgeInsets.symmetric(
-              horizontal: isWebDesktop ? 24 : 16,
-              vertical: 16,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '📚 Student Academics',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF6A67FC),
+      body: _isLoadingData
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '📚 Student Academics',
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF6A67FC),
+                    ),
                   ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.only(top: 4.0, bottom: 16.0),
-                  child: Text(
-                    'Comprehensive academic performance overview',
-                    style: TextStyle(color: Color(0xff666666), fontSize: 15),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4.0, bottom: 16.0),
+                    child: Text(
+                      'Comprehensive academic performance overview',
+                      style: TextStyle(color: Color(0xff666666), fontSize: 15),
+                    ),
                   ),
-                ),
-                _buildStatsGrid(),
-                const SizedBox(height: 25),
-
-                _buildSectionHeader('📖', 'Subject Performance'),
-                _buildSubjectPerformanceList(),
-                const SizedBox(height: 30),
-
-                _buildSectionHeader('📝', 'Recent Exam Results'),
-                _buildExamList(),
-                const SizedBox(height: 30),
-
-                _buildSectionHeader('🎯', 'Academic Goals'),
-                _buildGoalsList(),
-                const SizedBox(height: 20),
-                _buildSubjectDetailsTab(),
-                const SizedBox(height: 30),
-
-                // INSERT Performance Summary + Quick Actions here (replacing previous quick actions)
-                _buildPerformanceSummary(),
-                const SizedBox(height: 16),
-                _buildSectionHeader('⚡', 'Quick Actions'),
-                _buildQuickActions(),
-                const SizedBox(height: 20),
-              ],
+                  _buildStatsGrid(),
+                  const SizedBox(height: 25),
+                  _buildSectionHeader('📖', 'Subject Performance'),
+                  _buildSubjectPerformanceList(),
+                  const SizedBox(height: 30),
+                  _buildSectionHeader('📝', 'Recent Exam Results'),
+                  _buildExamList(),
+                  const SizedBox(height: 30),
+                  _buildSectionHeader('🎯', 'Academic Goals'),
+                  _buildGoalsList(),
+                  const SizedBox(height: 20),
+                  _buildSubjectDetailsTab(),
+                  const SizedBox(height: 30),
+                  _buildPerformanceSummary(),
+                  const SizedBox(height: 16),
+                  _buildSectionHeader('⚡', 'Quick Actions'),
+                  _buildQuickActions(),
+                  const SizedBox(height: 20),
+                ],
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -365,10 +365,18 @@ class StudentProjectViewSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'school_id', 'created_at', 'updated_at']
 
     def get_teacher_name(self, obj):
-        """Get teacher name from related teacher object"""
+        """Get teacher name from related teacher object (first_name, last_name, or user)"""
         try:
             if obj.teacher:
-                return obj.teacher.name
+                name = f"{obj.teacher.first_name or ''} {obj.teacher.last_name or ''}".strip()
+                if name:
+                    return name
+                if obj.teacher.user:
+                    name = f"{obj.teacher.user.first_name or ''} {obj.teacher.user.last_name or ''}".strip()
+                    if name:
+                        return name
+                    return obj.teacher.user.username or obj.teacher.employee_no
+                return obj.teacher.employee_no
         except Exception:
             pass
         return None

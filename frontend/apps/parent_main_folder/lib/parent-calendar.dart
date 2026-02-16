@@ -1142,9 +1142,10 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        child: Column(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 1. Title/Description
@@ -1226,6 +1227,7 @@ class _AcademicCalendarPageState extends State<AcademicCalendarPage> {
             // 5. Upcoming Events/Statistics Sidebar (Stacked)
             buildSidebarSection(upcoming),
           ],
+        ),
         ),
       ),
     );
