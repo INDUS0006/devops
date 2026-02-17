@@ -577,25 +577,25 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
                 children: [
                   _StatCard(
                     label: 'Total Activities',
-                    value: '$_totalActivities',
+                    value: '',
                     icon: '🎯',
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Active Activities',
-                    value: '$_activeActivities',
+                    value: '',
                     icon: '🏃',
                     color: const Color(0xFF40C057),
                   ),
                   _StatCard(
                     label: 'Total Participants',
-                    value: '$_totalParticipants',
+                    value: '',
                     icon: '👥',
                     color: const Color(0xFF42A5F5),
                   ),
                   _StatCard(
                     label: 'Activity Categories',
-                    value: '$_activityCategories',
+                    value: '',
                     icon: '🏆',
                     color: const Color(0xFFFFD700),
                   ),
@@ -1072,15 +1072,6 @@ class _StatCard extends StatelessWidget {
             children: [
               Text(icon, style: TextStyle(fontSize: 40, color: color)),
               const SizedBox(height: 10),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF333333),
-                ),
-              ),
-              const SizedBox(height: 5),
               Text(
                 label.toUpperCase(),
                 textAlign: TextAlign.center,

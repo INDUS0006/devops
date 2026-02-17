@@ -215,14 +215,23 @@ class _HomeScreenState extends State<HomeScreen> {
   int _notificationUnreadCount = 0;
   String _studyMaterialCount = '...'; // Study Material count
   int _awardsCount = 0;
+  bool _isInitialLoad = true; // Show loading until profile/data is loaded from DB
 
   @override
   void initState() {
     super.initState();
     _loadCachedSchoolDetails();
-    _loadParentProfile(); // This will trigger _fetchAttendance after getting student ID
+    _performInitialLoad(); // Load from DB then hide loading
     _initFcm();
     _loadNotificationCount();
+  }
+
+  /// Load profile and core data from DB; then hide loading indicator so dashboard is visible.
+  Future<void> _performInitialLoad() async {
+    await _loadParentProfile();
+    if (mounted) {
+      setState(() => _isInitialLoad = false);
+    }
   }
 
   @override
@@ -958,17 +967,8 @@ class _HomeScreenState extends State<HomeScreen> {
   // --- WIDGET BUILDERS ---
 
   Widget _buildStatsGrid() {
+    // Profile first, then rest in alphabetical order by label
     final stats = [
-      {
-        'icon': Icons.library_books,
-        'number': _studyMaterialCount,
-        'label': 'Study Materials',
-        'color': const Color(0xFF007bff), // Distinct blue
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => ParentStudyMaterialScreen(studentId: _studentId)),
-        ),
-      },
       {
         'icon': Icons.person,
         'number': 'Profile',
@@ -977,56 +977,6 @@ class _HomeScreenState extends State<HomeScreen> {
         'action': () => Navigator.push(
           context,
           MaterialPageRoute(builder: (context) => const StudentProfilePage()),
-        ),
-      },
-      {
-        'icon': Icons.directions_bus,
-        'number': 'School Bus',
-        'label': 'Bus Details',
-        'color': const Color(0xFF17a2b8),
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => BusDetailsPage(studentId: _studentId)),
-        ),
-      },
-      {
-        'icon': Icons.science,
-        'number': 'Projects',
-        'label': 'Student Projects',
-        'color': const Color(0xFF6f42c1),
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const StudentProjectsPage()),
-        ),
-      },
-      {
-        'icon': Icons.check_circle_outline,
-        'number': 'Tasks & HW',
-        'label': 'Daily Tasks & Homework',
-        'color': const Color(0xFF20c997),
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const DailyTasksAndHomeworkPage()),
-        ),
-      },
-      {
-        'icon': Icons.assessment,
-        'number': mockData.upcomingTests,
-        'label': 'Exams',
-        'color': const Color(0xFFf093fb),
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => TestManagementPage(studentId: _studentId)),
-        ),
-      },
-      {
-        'icon': Icons.bar_chart,
-        'number': mockData.totalResults,
-        'label': 'Results',
-        'color': const Color(0xFF28a745),
-        'action': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const ResultsPage()),
         ),
       },
       {
@@ -1050,13 +1000,33 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       },
       {
-        'icon': Icons.house,
-        'number': 'Gallery',
-        'label': 'School Gallery',
-        'color': const Color(0xFFfd7e14),
+        'icon': Icons.directions_bus,
+        'number': 'School Bus',
+        'label': 'Bus Details',
+        'color': const Color(0xFF17a2b8),
         'action': () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (context) => const SchoolGalleryPage()),
+          MaterialPageRoute(builder: (context) => BusDetailsPage(studentId: _studentId)),
+        ),
+      },
+      {
+        'icon': Icons.check_circle_outline,
+        'number': 'Tasks & HW',
+        'label': 'Daily Tasks & Homework',
+        'color': const Color(0xFF20c997),
+        'action': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => const DailyTasksAndHomeworkPage()),
+        ),
+      },
+      {
+        'icon': Icons.assessment,
+        'number': mockData.upcomingTests,
+        'label': 'Exams',
+        'color': const Color(0xFFf093fb),
+        'action': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => TestManagementPage(studentId: _studentId)),
         ),
       },
       {
@@ -1067,6 +1037,46 @@ class _HomeScreenState extends State<HomeScreen> {
         'action': () => Navigator.push(
           context,
           MaterialPageRoute(builder: (context) => const StudentFeesPage()),
+        ),
+      },
+      {
+        'icon': Icons.bar_chart,
+        'number': mockData.totalResults,
+        'label': 'Results',
+        'color': const Color(0xFF28a745),
+        'action': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => const ResultsPage()),
+        ),
+      },
+      {
+        'icon': Icons.house,
+        'number': 'Gallery',
+        'label': 'School Gallery',
+        'color': const Color(0xFFfd7e14),
+        'action': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => const SchoolGalleryPage()),
+        ),
+      },
+      {
+        'icon': Icons.science,
+        'number': 'Projects',
+        'label': 'Student Projects',
+        'color': const Color(0xFF6f42c1),
+        'action': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => const StudentProjectsPage()),
+        ),
+      },
+      {
+        'icon': Icons.library_books,
+        'number': _studyMaterialCount,
+        'label': 'Study Materials',
+        'color': const Color(0xFF007bff), // Distinct blue
+        'action': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => ParentStudyMaterialScreen(studentId: _studentId)),
         ),
       },
       {
@@ -2308,6 +2318,34 @@ class _HomeScreenState extends State<HomeScreen> {
   }
   @override
   Widget build(BuildContext context) {
+    if (_isInitialLoad) {
+      return Scaffold(
+        body: Container(
+          width: double.infinity,
+          height: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF5A67C4), Color(0xFF764ba2)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                SizedBox(height: 20),
+                Text(
+                  'Loading your dashboard...',
+                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(100.0), // Matching Teacher App size
@@ -2352,36 +2390,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
             // Stats Grid
             _buildStatsGrid(),
-            const SizedBox(height: 30),
-
-            // Performance Overview Section
-            _buildPerformanceOverview(),
-            const SizedBox(height: 30),
-
-            // Recent Events Section (Added)
-            _buildRecentEvents(),
-            const SizedBox(height: 30),
-            const SizedBox(height: 30),
-
-            // Recent Homework Section
-            _SectionCard(
-              title: '📚 Recent Homework',
-              child: _HomeworkList(homework: mockData.homework),
-            ),
-            const SizedBox(height: 30),
-
-            // Upcoming Tests Section
-            _SectionCard(
-              title: '📋 Upcoming Tests',
-              child: _TestsList(tests: mockData.tests),
-            ),
-            const SizedBox(height: 30),
-
-            // Recent Results Section
-            _SectionCard(
-              title: '📊 Recent Results',
-              child: _ResultsList(results: mockData.results),
-            ),
             const SizedBox(height: 30),
 
             const SizedBox(height: 100), // Space for floating button
@@ -2610,15 +2618,6 @@ class _StatCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Icon(icon, color: color, size: 28),
-                    const SizedBox(height: 4),
-                    Text(
-                      number,
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: color.withOpacity(0.9),
-                      ),
-                    ),
                     const SizedBox(height: 4),
                     FittedBox(
                       fit: BoxFit.scaleDown,

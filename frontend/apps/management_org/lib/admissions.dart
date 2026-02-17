@@ -1235,19 +1235,19 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
       children: [
         
         Expanded(
-          child: _buildStatCard("Total Applications", _allAdmissions.length.toString(), const Color(0xFF667EEA)),
+          child: _buildStatCard("Total Applications", "", const Color(0xFF667EEA)),
         ),
         const SizedBox(width: 15),
         Expanded(
-          child: _buildStatCard("Pending Review", pending.toString(), Colors.orange),
+          child: _buildStatCard("Pending Review", "", Colors.orange),
         ),
         const SizedBox(width: 15),
         Expanded(
-          child: _buildStatCard("Approved", approved.toString(), Colors.green),
+          child: _buildStatCard("Approved", "", Colors.green),
         ),
         const SizedBox(width: 15),
         Expanded(
-          child: _buildStatCard("Enrolled", enrolled.toString(), Colors.blue),
+          child: _buildStatCard("Enrolled", "", Colors.blue),
         ),
       ],
     );
@@ -1458,15 +1458,17 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(
-            number,
-            style: TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.bold,
-              color: color,
+          if (number.isNotEmpty) ...[
+            Text(
+              number,
+              style: TextStyle(
+                fontSize: 32,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           Text(
             label,
             style: const TextStyle(

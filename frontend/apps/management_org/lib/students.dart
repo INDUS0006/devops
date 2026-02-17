@@ -940,25 +940,25 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
                 children: [
                   _StatCard(
                     label: 'Total Students',
-                    value: '$_totalStudents',
+                    value: '',
                     icon: '👥',
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Active Students',
-                    value: '$_activeStudents',
+                    value: '',
                     icon: '📈',
                     color: Colors.green,
                   ),
                   _StatCard(
                     label: 'Avg Attendance',
-                    value: '${_avgAttendance.toStringAsFixed(1)}%',
+                    value: '',
                     icon: '📅',
                     color: Colors.orange,
                   ),
                   _StatCard(
                     label: 'Total Classes',
-                    value: '$_totalClasses',
+                    value: '',
                     icon: '🏫',
                     color: Colors.blue,
                   ),
@@ -1556,15 +1556,6 @@ class _StatCard extends StatelessWidget {
           children: [
             Text(icon, style: TextStyle(fontSize: 40, color: color)),
             const SizedBox(height: 10),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF333333),
-              ),
-            ),
-            const SizedBox(height: 5),
             Text(
               label.toUpperCase(),
               textAlign: TextAlign.center,

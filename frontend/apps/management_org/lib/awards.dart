@@ -1292,10 +1292,10 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
               spacing: 12,
               runSpacing: 12,
               children: [
-                _buildStatCard("Total Awards", total.toString(), "🏆", const Color(0xFF667EEA)),
-                _buildStatCard("This Year", thisYear.toString(), "📅", Colors.orange),
-                _buildStatCard("Academic", academic.toString(), "🎓", Colors.blue),
-                _buildStatCard("Sports", sports.toString(), "⚽", Colors.green),
+                _buildStatCard("Total Awards", "", "🏆", const Color(0xFF667EEA)),
+                _buildStatCard("This Year", "", "📅", Colors.orange),
+                _buildStatCard("Academic", "", "🎓", Colors.blue),
+                _buildStatCard("Sports", "", "⚽", Colors.green),
                 if (_documentBytes != null)
                   _buildStatCard(
                     "Selected File",
@@ -1309,13 +1309,13 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
           }
           return Row(
             children: [
-              Expanded(child: _buildStatCard("Total Awards", total.toString(), "🏆", const Color(0xFF667EEA))),
+              Expanded(child: _buildStatCard("Total Awards", "", "🏆", const Color(0xFF667EEA))),
               const SizedBox(width: 20),
-              Expanded(child: _buildStatCard("This Year", thisYear.toString(), "📅", Colors.orange)),
+              Expanded(child: _buildStatCard("This Year", "", "📅", Colors.orange)),
               const SizedBox(width: 20),
-              Expanded(child: _buildStatCard("Academic", academic.toString(), "🎓", Colors.blue)),
+              Expanded(child: _buildStatCard("Academic", "", "🎓", Colors.blue)),
               const SizedBox(width: 20),
-              Expanded(child: _buildStatCard("Sports", sports.toString(), "⚽", Colors.green)),
+              Expanded(child: _buildStatCard("Sports", "", "⚽", Colors.green)),
               if (_documentBytes != null) ...[
                 const SizedBox(width: 20),
                 Expanded(
@@ -1353,17 +1353,18 @@ class _AwardsManagementPageState extends State<AwardsManagementPage> {
               children: [
                 Text(icon, style: TextStyle(fontSize: 40, color: color)),
                 const SizedBox(height: 10),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: value.length > 20 ? 14 : 32,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF333333),
+                if (value.isNotEmpty)
+                  Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: value.length > 20 ? 14 : 32,
+                      fontWeight: FontWeight.bold,
+                      color: const Color(0xFF333333),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 5),
+                if (value.isNotEmpty) const SizedBox(height: 5),
                 Text(
                   label.toUpperCase(),
                   textAlign: TextAlign.center,

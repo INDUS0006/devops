@@ -2470,10 +2470,10 @@ class _StatsOverview extends StatelessWidget {
     }
 
     final stats = [
-      _StatCard(icon: Icons.account_balance_wallet, iconColor: Colors.amber, label: 'Total Fees', value: '₹${totalFees.toStringAsFixed(0)}', valueColor: Colors.black87),
-      _StatCard(icon: Icons.check_circle, iconColor: Colors.green, label: 'Paid', value: '₹${totalPaid.toStringAsFixed(0)}', valueColor: Colors.green),
-      _StatCard(icon: Icons.pending, iconColor: Colors.red, label: 'Pending', value: '₹${totalPending.toStringAsFixed(0)}', valueColor: Colors.red),
-      _StatCard(icon: Icons.bar_chart, iconColor: Colors.blue, label: 'Collection Rate', value: '${collectionRate.toStringAsFixed(0)}%', valueColor: Colors.blue),
+      _StatCard(icon: Icons.account_balance_wallet, iconColor: Colors.amber, label: 'Total Fees', value: '', valueColor: Colors.black87),
+      _StatCard(icon: Icons.check_circle, iconColor: Colors.green, label: 'Paid', value: '', valueColor: Colors.green),
+      _StatCard(icon: Icons.pending, iconColor: Colors.red, label: 'Pending', value: '', valueColor: Colors.red),
+      _StatCard(icon: Icons.bar_chart, iconColor: Colors.blue, label: 'Collection Rate', value: '', valueColor: Colors.blue),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2556,21 +2556,22 @@ class _StatCard extends StatelessWidget {
                 child: Icon(icon, color: iconColor, size: 22),
               ),
               const SizedBox(height: 8),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: valueColor,
+              if (value.isNotEmpty)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: valueColor,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(height: 2),
+              if (value.isNotEmpty) const SizedBox(height: 2),
               Text(
                 label,
                 style: TextStyle(

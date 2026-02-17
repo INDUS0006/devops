@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
 import 'admin-schools.dart' as schools;
@@ -413,6 +414,7 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                             label: 'School Name *',
                             controller: _nameController,
                             hint: 'Enter school name',
+                            textCapitalization: TextCapitalization.words,
                             validator: (value) {
                               if (value == null || value.isEmpty) return 'Required';
                               if (value.trim().length < 3) return 'Must be at least 3 characters';
@@ -428,6 +430,12 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                               label: 'State Code *',
                               controller: _statecodeController,
                               hint: 'e.g., TG or TGN',
+                              textCapitalization: TextCapitalization.characters,
+                              inputFormatters: [
+                                LengthLimitingTextInputFormatter(3),
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z]')),
+                                UpperCaseTextFormatter(),
+                              ],
                               validator: (value) {
                                 if (value == null || value.isEmpty) return 'Required';
                                 if (!RegExp(r'^[A-Z]{2,3}$').hasMatch(value.toUpperCase())) return 'Must be 2-3 uppercase letters';
@@ -438,6 +446,12 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                               label: 'District Code *',
                               controller: _districtcodeController,
                               hint: 'e.g., HYD or HYDBD',
+                              textCapitalization: TextCapitalization.characters,
+                              inputFormatters: [
+                                LengthLimitingTextInputFormatter(5),
+                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z]')),
+                                UpperCaseTextFormatter(),
+                              ],
                               validator: (value) {
                                 if (value == null || value.isEmpty) return 'Required';
                                 if (!RegExp(r'^[A-Z]{3,5}$').hasMatch(value.toUpperCase())) return 'Must be 3-5 uppercase letters';
@@ -453,6 +467,10 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                               label: 'Registration Number *',
                               controller: _registrationNumberController,
                               hint: 'Enter school registration number',
+                              textCapitalization: TextCapitalization.characters,
+                              inputFormatters: [
+                                UpperCaseTextFormatter(),
+                              ],
                               validator: (value) {
                                 if (value == null || value.isEmpty) return 'Required';
                                 if (!RegExp(r'^[a-zA-Z0-9-]+$').hasMatch(value)) return 'Must be alphanumeric';
@@ -468,11 +486,23 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                             label: 'Address *',
                             controller: _addressController,
                             hint: 'Enter school address',
+                            textCapitalization: TextCapitalization.words,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) return 'Required';
+                              if (value.trim().length < 5) return 'Address too short';
+                              return null;
+                            },
                           ),
                           _buildInput(
                             label: 'City *',
                             controller: _cityController,
                             hint: 'Enter city',
+                            textCapitalization: TextCapitalization.words,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) return 'Required';
+                              if (value.trim().length < 2) return 'Invalid city name';
+                              return null;
+                            },
                           ),
                         ]),
 
@@ -482,15 +512,25 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                             label: 'State *',
                             controller: _stateController,
                             hint: 'Enter state',
+                            textCapitalization: TextCapitalization.words,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) return 'Required';
+                              if (value.trim().length < 2) return 'Invalid state name';
+                              return null;
+                            },
                           ),
                           _buildInput(
                             label: 'ZIP Code *',
                             controller: _zipController,
                             hint: 'Enter ZIP code',
                             type: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(6),
+                            ],
                             validator: (value) {
                               if (value == null || value.isEmpty) return 'Required';
-                              if (!RegExp(r'^\d{6}$').hasMatch(value)) return 'Must be 6 digits';
+                              if (value.length != 6) return 'Must be 6 digits';
                               return null;
                             },
                           ),
@@ -503,9 +543,14 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                             controller: _phoneController,
                             hint: 'Enter phone number',
                             type: TextInputType.phone,
+                            prefixText: '+91 ',
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(10),
+                            ],
                             validator: (value) {
                               if (value == null || value.isEmpty) return 'Required';
-                              if (!RegExp(r'^\d{10}$').hasMatch(value)) return 'Must be 10 digits';
+                              if (value.length != 10) return 'Must be 10 digits';
                               return null;
                             },
                           ),
@@ -515,9 +560,14 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                             hint: 'Enter alternate phone number',
                             type: TextInputType.phone,
                             isRequired: false,
+                            prefixText: '+91 ',
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(10),
+                            ],
                             validator: (value) {
                               if (value == null || value.isEmpty) return null;
-                              if (!RegExp(r'^\d{10}$').hasMatch(value)) return 'Must be 10 digits';
+                              if (value.length != 10) return 'Must be 10 digits';
                               return null;
                             },
                           ),
@@ -540,8 +590,10 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                             label: 'Principal Name *',
                             controller: _principalController,
                             hint: 'Enter principal name',
+                            textCapitalization: TextCapitalization.words,
                             validator: (value) {
                               if (value == null || value.isEmpty) return 'Required';
+                              if (value.trim().length < 3) return 'Name too short';
                               return null;
                             },
                           ),
@@ -589,6 +641,7 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                           controller: _descController,
                           hint: 'Enter school description',
                           maxLines: 4,
+                          textCapitalization: TextCapitalization.sentences,
                           isRequired: false,
                         ),
 
@@ -600,6 +653,7 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
                           controller: _facilitiesController,
                           hint: 'Enter available facilities',
                           maxLines: 3,
+                          textCapitalization: TextCapitalization.sentences,
                           isRequired: false,
                         ),
 
@@ -717,7 +771,10 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
     TextInputType type = TextInputType.text,
     int maxLines = 1,
     bool isRequired = true,
+    TextCapitalization textCapitalization = TextCapitalization.none,
+    List<TextInputFormatter>? inputFormatters,
     String? Function(String?)? validator,
+    String? prefixText,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -735,11 +792,15 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
           controller: controller,
           keyboardType: type,
           maxLines: maxLines,
+          textCapitalization: textCapitalization,
+          inputFormatters: inputFormatters,
           validator: validator ?? (isRequired
               ? (value) => (value == null || value.isEmpty) ? 'Required' : null
               : null),
           decoration: InputDecoration(
             hintText: hint,
+            prefixText: prefixText,
+            prefixStyle: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
             hintStyle: TextStyle(color: Colors.grey[400]),
             filled: true,
             fillColor: Colors.white.withValues(alpha: 0.9),
@@ -822,6 +883,19 @@ class _AddSchoolScreenState extends State<AddSchoolScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class UpperCaseTextFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return TextEditingValue(
+      text: newValue.text.toUpperCase(),
+      selection: newValue.selection,
     );
   }
 }

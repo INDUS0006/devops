@@ -2027,19 +2027,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     final dyn = data as dynamic;
                     List<Map<String, String>> stats;
                     try {
+                      // Profile first, then rest in alphabetical order by label
                       stats = [
                         {'icon': '👤', 'number': '', 'label': 'Profile'},
                         {'icon': '✅', 'number': _safeNumber(dyn.totalAttendanceRecords), 'label': 'Attendance'},
                         {'icon': '👨‍🎓', 'number': _safeNumber(dyn.totalStudents), 'label': 'Class-students'},
                         {'icon': '💬', 'number': _safeNumber(dyn.totalCommunication), 'label': 'communication'},
-                        {'icon': '📅', 'number': _safeNumber(dyn.upcomingExams), 'label': 'exam'},
-                        {'icon': '📊', 'number': _safeNumber(dyn.totalGradesPending), 'label': 'grades'},
-                        {'icon': '📈', 'number': _safeNumber(dyn.totalResults), 'label': 'results'},
-                        {'icon': '⏰', 'number': _safeNumber(dyn.totalTimetableSlots), 'label': 'time-table'},
+                        {'icon': '📅', 'number': _safeNumber(dyn.upcomingExams), 'label': 'Exams'},
+                        {'icon': '📚', 'number': _safeNumber(dyn.homeworkCount), 'label': 'homework'},
                         {'icon': '🔮', 'number': _safeNumber(dyn.projectsCount), 'label': 'projects'},
+                        {'icon': '📈', 'number': _safeNumber(dyn.totalResults), 'label': 'Results & Grades'},
                         {'icon': '📖', 'number': _safeNumber(dyn.totalStudyMaterials), 'label': 'study materials'},
                         {'icon': '✅', 'number': _safeNumber(dyn.tasksCount), 'label': 'tasks'},
-                        {'icon': '📚', 'number': _safeNumber(dyn.homeworkCount), 'label': 'homework'},
+                        {'icon': '⏰', 'number': _safeNumber(dyn.totalTimetableSlots), 'label': 'time-table'},
                       ];
                     } catch (e) {
                       stats = [];
@@ -2068,24 +2068,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             List<Map<String, String>> stats;
                             try {
                               final dyn = data as dynamic;
+                              // Profile first, then alphabetical by label
                               stats = [
                                 {'icon': '👤', 'number': '', 'label': 'Profile'},
                                 {'icon': '✅', 'number': _safeNumber(dyn.totalAttendanceRecords), 'label': 'Attendance'},
                                 {'icon': '👨‍🎓', 'number': _safeNumber(dyn.totalStudents), 'label': 'Class-students'},
                                 {'icon': '💬', 'number': _safeNumber(dyn.totalCommunication), 'label': 'communication'},
                                 {'icon': '📅', 'number': _safeNumber(dyn.upcomingExams), 'label': 'Exams'},
+                                {'icon': '📚', 'number': _safeNumber(dyn.homeworkCount), 'label': 'homework'},
+                                {'icon': '🔮', 'number': _safeNumber(dyn.projectsCount), 'label': 'projects'},
                                 {'icon': '📈', 'number': _safeNumber(dyn.totalResults), 'label': 'Results & Grades'},
                                 {'icon': '📖', 'number': _safeNumber(dyn.totalStudyMaterials), 'label': 'study materials'},
-                                {'icon': '⏰', 'number': _safeNumber(dyn.totalTimetableSlots), 'label': 'time-table'},
-                                {'icon': '🔮', 'number': _safeNumber(dyn.projectsCount), 'label': 'projects'},
                                 {'icon': '✅', 'number': _safeNumber(dyn.tasksCount), 'label': 'tasks'},
-                                {'icon': '📚', 'number': _safeNumber(dyn.homeworkCount), 'label': 'homework'},
+                                {'icon': '⏰', 'number': _safeNumber(dyn.totalTimetableSlots), 'label': 'time-table'},
                               ];
                             } catch (e) {
                               stats = List.generate(11, (i) => {'icon': 'ℹ️', 'number': '0', 'label': 'N/A'});
                             }
-                            final label = stats[index]['label']!;
-                            final isProfileCard = label.toLowerCase() == 'profile';
                             return _buildStatCard(
                               stats[index]['icon']!,
                               stats[index]['number']!,
@@ -2093,7 +2092,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               onTap: () => _navigateToScreen(stats[index]['label']!),
                               showCreateButton: false,
                               onCreateTap: null,
-                              showNumber: !isProfileCard,
+                              showNumber: false, // Stat card counts removed
                             );
                           },
                         ),

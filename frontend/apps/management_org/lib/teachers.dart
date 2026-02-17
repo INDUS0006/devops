@@ -773,25 +773,25 @@ class _TeachersManagementPageState extends State<TeachersManagementPage> {
                 children: [
                   _StatCard(
                     label: 'Total Teachers',
-                    value: '$_totalTeachers',
+                    value: '',
                     icon: '👨‍🏫',
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Active Teachers',
-                    value: '$_activeTeachers',
+                    value: '',
                     icon: '✅',
                     color: Colors.green,
                   ),
                   _StatCard(
                     label: 'Class Teachers',
-                    value: '$_classTeachers',
+                    value: '',
                     icon: '🏫',
                     color: Colors.orange,
                   ),
                   _StatCard(
                     label: 'Avg Experience',
-                    value: '${_avgExperience.toStringAsFixed(1)} Yrs',
+                    value: '',
                     icon: '🎓',
                     color: Colors.blue,
                   ),
@@ -1247,18 +1247,6 @@ class _StatCard extends StatelessWidget {
           children: [
             Text(icon, style: TextStyle(fontSize: 36, color: color)),
             const SizedBox(height: 6),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF333333),
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 4),
             Text(
               label.toUpperCase(),
               textAlign: TextAlign.center,

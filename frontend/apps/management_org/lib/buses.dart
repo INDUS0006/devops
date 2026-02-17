@@ -854,25 +854,25 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                 children: [
                   _StatCard(
                     label: 'Total Buses',
-                    value: '$_totalBuses',
+                    value: '',
                     icon: '🚌',
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Active Buses',
-                    value: '$_activeBuses',
+                    value: '',
                     icon: '✅',
                     color: Colors.green,
                   ),
                   _StatCard(
                     label: 'Students Transported',
-                    value: '$_totalStudents',
+                    value: '',
                     icon: '👥',
                     color: Colors.orange,
                   ),
                   _StatCard(
                     label: 'Bus Routes',
-                    value: '$_totalRoutes',
+                    value: '',
                     icon: '🛣️',
                     color: Colors.blue,
                   ),
@@ -1456,15 +1456,6 @@ class _StatCard extends StatelessWidget {
           children: [
             Text(icon, style: TextStyle(fontSize: 40, color: color)),
             const SizedBox(height: 10),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF333333),
-              ),
-            ),
-            const SizedBox(height: 5),
             Text(
               label.toUpperCase(),
               textAlign: TextAlign.center,

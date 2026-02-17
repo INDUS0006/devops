@@ -1019,25 +1019,25 @@ class _StatsOverview extends StatelessWidget {
             _StatCard(
               icon: '🖼️',
               label: 'Total Albums',
-              value: stats['total'].toString(),
+              value: '',
               color: const Color(0xFF667EEA),
             ),
             _StatCard(
               icon: '📅',
               label: 'This Month',
-              value: stats['month'].toString(),
+              value: '',
               color: Colors.green,
             ),
             _StatCard(
               icon: '🎭',
               label: 'Events',
-              value: stats['events'].toString(),
+              value: '',
               color: Colors.orange,
             ),
             _StatCard(
               icon: '⚽',
               label: 'Activities',
-              value: stats['activities'].toString(),
+              value: '',
               color: Colors.blue,
             ),
           ],
@@ -1078,17 +1078,6 @@ class _StatCard extends StatelessWidget {
             children: [
               Text(icon, style: TextStyle(fontSize: 40, color: color)),
               const SizedBox(height: 8),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF333333),
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 4),
               Text(
                 label.toUpperCase(),
                 textAlign: TextAlign.center,

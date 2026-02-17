@@ -8,6 +8,7 @@ import 'admin-school-details.dart' as school_details;
 import 'admin-revenue.dart' as revenue;
 import 'admin-billing.dart' as billing;
 import 'admin-school-management.dart' as school_management;
+import 'widgets/sidebar.dart' as sidebar_widget;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,6 +54,7 @@ class School {
   final String? alternatePhone;
   final String? address;
   final String? licenseExpiry;
+  final Map<String, dynamic>? dashboardSummary;
 
   School({
     required this.id,
@@ -69,6 +71,7 @@ class School {
     this.alternatePhone,
     this.address,
     this.licenseExpiry,
+    this.dashboardSummary,
   });
 
   // Helper function to parse school name from JSON
@@ -108,6 +111,7 @@ class School {
       alternatePhone: json['alternate_phone'] as String?,
       address: json['address'] as String?,
       licenseExpiry: json['license_expiry'] as String?,
+      dashboardSummary: json['dashboard_summary'] as Map<String, dynamic>?,
     );
   }
 }
@@ -131,6 +135,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   bool _isLoading = true;
   String? _errorMessage;
   final ApiService _apiService = ApiService();
+  bool _isGridView = true; // Toggle state for view mode
 
   @override
   void initState() {
@@ -312,15 +317,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   ),
                 )
               : null,
-          drawer: !isDesktop ? const Drawer(child: UnifiedSidebar(initialActiveSection: 'schools')) : null,
+          drawer: !isDesktop ? const Drawer(child: sidebar_widget.Sidebar(initialActiveSection: 'schools')) : null,
           body: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (isDesktop)
-                const UnifiedSidebar(initialActiveSection: 'schools'),
+                const sidebar_widget.Sidebar(initialActiveSection: 'schools'),
               Expanded(
-                child: SafeArea(
-                  child: Padding(
+                child: Padding(
                   padding: const EdgeInsets.all(15),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,44 +346,68 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                     ? _buildEmptyState()
                                     : RefreshIndicator(
                                         onRefresh: _refreshSchools,
-                                        child: GridView.builder(
-                                          gridDelegate:
-                                              const SliverGridDelegateWithMaxCrossAxisExtent(
-                                                maxCrossAxisExtent: 400,
-                                                mainAxisExtent: 257, // Increased from 245 to fix 12px overflow
-                                                crossAxisSpacing: 12,
-                                                mainAxisSpacing: 12,
-                                                childAspectRatio: 1.0,
+                                        child: _isGridView
+                                            ? GridView.builder(
+                                                gridDelegate:
+                                                    const SliverGridDelegateWithMaxCrossAxisExtent(
+                                                  maxCrossAxisExtent: 400,
+                                                  mainAxisExtent: 257,
+                                                  crossAxisSpacing: 12,
+                                                  mainAxisSpacing: 12,
+                                                  childAspectRatio: 1.0,
+                                                ),
+                                                itemCount: _filteredSchools.length,
+                                                itemBuilder: (context, index) {
+                                                  return SchoolCard(
+                                                    school: _filteredSchools[index],
+                                                    onDelete: () => _deleteSchool(
+                                                      _filteredSchools[index].id,
+                                                    ),
+                                                    onEdit: () async {
+                                                      final result = await Navigator.of(context).push(
+                                                        MaterialPageRoute(
+                                                          builder: (context) => add_school.AddSchoolScreen(school: _filteredSchools[index]),
+                                                        ),
+                                                      );
+                                                      if (result == true) {
+                                                        _refreshSchools();
+                                                      }
+                                                    },
+                                                    onView: () => _viewSchoolDetails(
+                                                      _filteredSchools[index],
+                                                    ),
+                                                  );
+                                                },
+                                              )
+                                            : ListView.separated(
+                                                itemCount: _filteredSchools.length,
+                                                separatorBuilder: (context, index) => const SizedBox(height: 12),
+                                                itemBuilder: (context, index) {
+                                                  return _SchoolListTile(
+                                                    school: _filteredSchools[index],
+                                                    onDelete: () => _deleteSchool(
+                                                      _filteredSchools[index].id,
+                                                    ),
+                                                    onEdit: () async {
+                                                      final result = await Navigator.of(context).push(
+                                                        MaterialPageRoute(
+                                                          builder: (context) => add_school.AddSchoolScreen(school: _filteredSchools[index]),
+                                                        ),
+                                                      );
+                                                      if (result == true) {
+                                                        _refreshSchools();
+                                                      }
+                                                    },
+                                                    onView: () => _viewSchoolDetails(
+                                                      _filteredSchools[index],
+                                                    ),
+                                                  );
+                                                },
                                               ),
-                                          itemCount: _filteredSchools.length,
-                                          itemBuilder: (context, index) {
-                                            return SchoolCard(
-                                              school: _filteredSchools[index],
-                                              onDelete: () => _deleteSchool(
-                                                _filteredSchools[index].id,
-                                              ),
-                                               onEdit: () async {
-                                                // Navigate to add school page with edit mode
-                                                final result = await Navigator.of(context).push(
-                                                  MaterialPageRoute(
-                                                    builder: (context) => add_school.AddSchoolScreen(school: _filteredSchools[index]),
-                                                  ),
-                                                );
-                                                if (result == true) {
-                                                  _refreshSchools();
-                                                }
-                                              },
-                                              onView: () => _viewSchoolDetails(
-                                                _filteredSchools[index],
-                                              ),
-                                            );
-                                          },
-                                        ),
                                       ),
                       ),
                     ],
                   ),
-                ),
                 ),
               ),
             ],
@@ -584,8 +612,39 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    // Mobile View Toggle
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFE9ECEF)),
+                          ),
+                          child: Row(
+                            children: [
+                              IconButton(
+                                onPressed: () => setState(() => _isGridView = true),
+                                icon: const Icon(Icons.grid_view),
+                                color: _isGridView ? const Color(0xFF007BFF) : Colors.grey,
+                                tooltip: "Grid View",
+                              ),
+                              Container(width: 1, height: 24, color: const Color(0xFFE9ECEF)),
+                              IconButton(
+                                onPressed: () => setState(() => _isGridView = false),
+                                icon: const Icon(Icons.list),
+                                color: !_isGridView ? const Color(0xFF007BFF) : Colors.grey,
+                                tooltip: "List View",
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
-                )
+                  )
               : Row(
                   children: [
                     Expanded(
@@ -681,6 +740,32 @@ class _AdminDashboardState extends State<AdminDashboard> {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 15),
+                    // Desktop View Toggle
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFE9ECEF)),
+                      ),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            onPressed: () => setState(() => _isGridView = true),
+                            icon: const Icon(Icons.grid_view),
+                            color: _isGridView ? const Color(0xFF007BFF) : Colors.grey,
+                            tooltip: "Grid View",
+                          ),
+                          Container(width: 1, height: 24, color: const Color(0xFFE9ECEF)),
+                          IconButton(
+                            onPressed: () => setState(() => _isGridView = false),
+                            icon: const Icon(Icons.list),
+                            color: !_isGridView ? const Color(0xFF007BFF) : Colors.grey,
+                            tooltip: "List View",
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
         );
@@ -738,299 +823,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 }
 
-// --- 3. SIDEBAR COMPONENT ---
-// Unified Sidebar (same as main.dart)
-class UnifiedSidebar extends StatefulWidget {
-  final String initialActiveSection;
-  
-  const UnifiedSidebar({
-    super.key,
-    this.initialActiveSection = 'dashboard',
-  });
 
-  @override
-  State<UnifiedSidebar> createState() => _UnifiedSidebarState();
-}
-
-class _UnifiedSidebarState extends State<UnifiedSidebar> {
-  late String activeSection;
-  
-  @override
-  void initState() {
-    super.initState();
-    activeSection = widget.initialActiveSection;
-  }
-
-  void navigateTo(String section) {
-    setState(() {
-      activeSection = section;
-    });
-    
-    // Close drawer on mobile
-    if (Scaffold.of(context).hasDrawer) {
-      Navigator.of(context).pop();
-    }
-    
-    // Navigate to the corresponding screen
-    Widget? targetScreen;
-    switch (section) {
-      case 'dashboard':
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (context) => const main_dashboard.AdminDashboardScreen()),
-          (route) => false,
-        );
-        return;
-      case 'schools':
-        targetScreen = const AdminDashboard();
-        break;
-      case 'revenue':
-        targetScreen = const revenue.RevenueDashboard();
-        break;
-      case 'licenses':
-      case 'school_management':
-        targetScreen = const school_management.SchoolDashboard();
-        break;
-      case 'billing':
-        targetScreen = const billing.BillingDashboard();
-        break;
-      case 'reports':
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reports page coming soon')),
-        );
-        return;
-      case 'settings':
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Settings page coming soon')),
-        );
-        return;
-    }
-    
-    // Navigate to the target screen
-    if (targetScreen != null) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (context) => targetScreen!),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 280,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(right: BorderSide(color: Color(0xFFe9ecef))),
-        boxShadow: [
-          BoxShadow(
-            color: Color.fromRGBO(0, 0, 0, 0.1),
-            offset: Offset(2, 0),
-            blurRadius: 10,
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Logo - Fixed at top
-          Container(
-            margin: const EdgeInsets.only(bottom: 20),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF007bff), Color(0xFF0056b3)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  '🏫 SMS',
-                  style: GoogleFonts.inter(
-                    fontSize: 24,
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                const Text(
-                  'School Management System',
-                  style: TextStyle(fontSize: 12, color: Colors.white70),
-                ),
-              ],
-            ),
-          ),
-          // Nav Menu - Scrollable
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  UnifiedSidebarNavItem(
-                    icon: '📊',
-                    title: 'Dashboard',
-                    isActive: activeSection == 'dashboard',
-                    onTap: () => navigateTo('dashboard'),
-                  ),
-                  UnifiedSidebarNavItem(
-                    icon: '🏫',
-                    title: 'Schools',
-                    isActive: activeSection == 'schools',
-                    onTap: () => navigateTo('schools'),
-                  ),
-                  UnifiedSidebarNavItem(
-                    icon: '➕',
-                    title: 'Add School',
-                    isActive: activeSection == 'add_school',
-                    onTap: () async {
-                      setState(() {
-                        activeSection = 'add_school';
-                      });
-                      if (Scaffold.of(context).hasDrawer) {
-                        Navigator.of(context).pop();
-                      }
-                      final result = await Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (context) => const add_school.AddSchoolScreen(),
-                        ),
-                      );
-                      if (result == true) {
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (context) => const AdminDashboard(refreshOnMount: true),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  UnifiedSidebarNavItem(
-                    icon: '📋',
-                    title: 'Licenses',
-                    isActive: activeSection == 'licenses',
-                    onTap: () => navigateTo('licenses'),
-                  ),
-                  UnifiedSidebarNavItem(
-                    icon: '💰',
-                    title: 'Revenue',
-                    isActive: activeSection == 'revenue',
-                    onTap: () => navigateTo('revenue'),
-                  ),
-                  UnifiedSidebarNavItem(
-                    icon: '💳',
-                    title: 'Billing',
-                    isActive: activeSection == 'billing',
-                    onTap: () => navigateTo('billing'),
-                  ),
-                  UnifiedSidebarNavItem(
-                    icon: '📈',
-                    title: 'Reports',
-                    isActive: activeSection == 'reports',
-                    onTap: () => navigateTo('reports'),
-                  ),
-                  UnifiedSidebarNavItem(
-                    icon: '⚙️',
-                    title: 'Settings',
-                    isActive: activeSection == 'settings',
-                    onTap: () => navigateTo('settings'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class UnifiedSidebarNavItem extends StatefulWidget {
-  final String icon;
-  final String title;
-  final bool isActive;
-  final VoidCallback onTap;
-
-  const UnifiedSidebarNavItem({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.isActive,
-    required this.onTap,
-  });
-
-  @override
-  State<UnifiedSidebarNavItem> createState() => _UnifiedSidebarNavItemState();
-}
-
-class _UnifiedSidebarNavItemState extends State<UnifiedSidebarNavItem> {
-  bool _isHovering = false;
-
-  @override
-  Widget build(BuildContext context) {
-    const primaryColor = Color(0xFF007bff);
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10.0),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _isHovering = true),
-        onExit: (_) => setState(() => _isHovering = false),
-        child: InkWell(
-          onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
-            decoration: BoxDecoration(
-              color: widget.isActive
-                  ? primaryColor
-                  : (_isHovering
-                        ? const Color(0xFFe9ecef)
-                        : const Color(0xFFf8f9fa)),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: widget.isActive
-                    ? primaryColor
-                    : (_isHovering
-                          ? const Color(0xFFced4da)
-                          : const Color(0xFFe9ecef)),
-                width: 1,
-              ),
-              gradient: widget.isActive
-                  ? const LinearGradient(
-                      colors: [primaryColor, Color(0xFF0056b3)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    )
-                  : null,
-            ),
-            child: Row(
-              children: [
-                Text(
-                  widget.icon,
-                  style: TextStyle(
-                    fontSize: 18,
-                    color: widget.isActive ? Colors.white : Colors.black,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  widget.title,
-                  style: TextStyle(
-                    color: widget.isActive
-                        ? Colors.white
-                        : const Color(0xFF333333),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 // --- 4. SCHOOL CARD COMPONENT (NO BOTTOM WHITE SPACE) ---
 class SchoolCard extends StatefulWidget {
@@ -1330,6 +1123,199 @@ class _SchoolCardState extends State<SchoolCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+// --- 5. SCHOOL LIST TILE COMPONENT ---
+class _SchoolListTile extends StatefulWidget {
+  final School school;
+  final VoidCallback onDelete;
+  final VoidCallback onEdit;
+  final VoidCallback onView;
+
+  const _SchoolListTile({
+    required this.school,
+    required this.onDelete,
+    required this.onEdit,
+    required this.onView,
+  });
+
+  @override
+  State<_SchoolListTile> createState() => _SchoolListTileState();
+}
+
+class _SchoolListTileState extends State<_SchoolListTile> {
+  bool isHovered = false;
+
+  Color _getStatusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'active':
+        return const Color(0xFF28A745);
+      case 'pending':
+        return const Color(0xFFFFC107);
+      case 'expired':
+        return const Color(0xFFDC3545);
+      default:
+        return Colors.grey;
+    }
+  }
+
+  Color _getStatusBg(String status) {
+    return _getStatusColor(status).withValues(alpha: 0.1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => isHovered = true),
+      onExit: (_) => setState(() => isHovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: widget.onView,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isHovered ? const Color(0xFF007BFF) : const Color(0xFFE9ECEF),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isHovered ? 0.05 : 0.02),
+                blurRadius: isHovered ? 8 : 4,
+                offset: Offset(0, isHovered ? 3 : 1),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              // Avatar
+              Container(
+                width: 48,
+                height: 48,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF007BFF), Color(0xFF0056B3)],
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  widget.school.name.isNotEmpty ? widget.school.name[0] : "?",
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              
+              // Name and Location
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.school.name,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF333333),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.school.location,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Color(0xFF666666),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              
+              // Status
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _getStatusBg(widget.school.status),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  widget.school.status.toUpperCase(),
+                  style: TextStyle(
+                    color: _getStatusColor(widget.school.status),
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 20),
+
+              // Stats Row (Desktop only usually, but let's try fitting it)
+              if (MediaQuery.of(context).size.width > 800) ...[
+                _buildStatColumn("${widget.school.students}", "Students"),
+                const SizedBox(width: 16),
+                _buildStatColumn("${widget.school.teachers}", "Teachers"),
+                const SizedBox(width: 16),
+                _buildStatColumn("${widget.school.buses}", "Buses"),
+                const SizedBox(width: 24),
+              ],
+
+              // Actions
+              Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.visibility_outlined, size: 20, color: Color(0xFF007BFF)),
+                    onPressed: widget.onView,
+                    tooltip: "View Details",
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined, size: 20, color: Color(0xFFFFC107)),
+                    onPressed: widget.onEdit,
+                    tooltip: "Edit",
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 20, color: Color(0xFFDC3545)),
+                    onPressed: widget.onDelete,
+                    tooltip: "Delete",
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatColumn(String value, String label) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF333333),
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: Color(0xFF888888)),
+        ),
+      ],
     );
   }
 }

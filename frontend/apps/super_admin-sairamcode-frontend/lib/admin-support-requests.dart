@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:typed_data';
 import 'main.dart' as admin_main;
+import 'widgets/sidebar.dart' as sidebar_widget;
 
 class SupportRequestsDashboard extends StatefulWidget {
   const SupportRequestsDashboard({super.key});
@@ -103,7 +104,7 @@ class _SupportRequestsDashboardState extends State<SupportRequestsDashboard> {
       backgroundColor: const Color(0xFFF5F6FA),
       body: Row(
         children: [
-          const admin_main.Sidebar(initialActiveSection: 'support_requests'),
+          const sidebar_widget.Sidebar(initialActiveSection: 'support_requests'),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(30.0),
@@ -455,7 +456,7 @@ class _TicketDetailsDialogState extends State<TicketDetailsDialog> {
       backgroundColor: const Color(0xFFF8F9FA),
       body: Row(
         children: [
-          const admin_main.Sidebar(initialActiveSection: 'support_requests'),
+          const sidebar_widget.Sidebar(initialActiveSection: 'support_requests'),
           Expanded(
             child: SingleChildScrollView(
               child: Column(
@@ -821,7 +822,6 @@ class _TicketDetailsDialogState extends State<TicketDetailsDialog> {
                 const SizedBox(width: 24),
                 _buildTab('Replies', Icons.chat_bubble_outline, false),
                 const Spacer(),
-                Icon(Icons.ios_share, color: Colors.grey[400], size: 20),
               ],
             ),
           ),

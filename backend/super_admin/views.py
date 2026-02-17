@@ -146,6 +146,7 @@ class SchoolViewSet(viewsets.ModelViewSet):
         serializer = SchoolSerializer(school)
         return Response(serializer.data)
     
+    
     @action(detail=False, methods=['get'])
     def dashboard(self, request):
         """Get dashboard data"""
@@ -167,6 +168,161 @@ class SchoolViewSet(viewsets.ModelViewSet):
             'total_students': total_students,
             'total_teachers': total_teachers,
             'total_revenue': total_revenue,
+        })
+    
+    @action(detail=False, methods=['get'])
+    def revenue(self, request):
+        """Get revenue data for dashboard charts"""
+        from datetime import datetime
+        from django.db.models import Sum
+        
+        # For now, return current total revenue
+        # Can be enhanced later with historical tracking
+        total_revenue = SchoolStats.objects.aggregate(
+            total=Sum('total_revenue')
+        )['total'] or 0
+        
+        # Get revenue per school for breakdown
+        schools_revenue = []
+        for stats in SchoolStats.objects.select_related('school').all():
+            if stats.total_revenue > 0:
+                schools_revenue.append({
+                    'school_name': stats.school.school_name,
+                    'revenue': float(stats.total_revenue)
+                })
+        
+        return Response({
+            'period': 'current',
+            'total_revenue': float(total_revenue),
+            'schools_revenue': schools_revenue,
+            'message': 'Current revenue data. Historical tracking can be added later.'
+        })
+    
+    @action(detail=False, methods=['get'])
+    def license_status(self, request):
+        """Get license status breakdown for dashboard"""
+        from datetime import date
+        from django.db.models import Q
+        
+        today = date.today()
+        
+        # Count active licenses (active status and not expired)
+        active_count = School.objects.filter(
+            Q(status='active') & 
+            (Q(license_expiry__isnull=True) | Q(license_expiry__gte=today))
+        ).count()
+        
+        # Count pending (inactive or suspended)
+        pending_count = School.objects.filter(
+            Q(status='inactive') | Q(status='suspended')
+        ).count()
+        
+        # Count expired (past license_expiry date)
+        expired_count = School.objects.filter(
+            license_expiry__lt=today
+        ).count()
+        
+        total_schools = School.objects.count()
+        
+        return Response({
+            'license_status': [
+                {'status': 'Active', 'count': active_count},
+                {'status': 'Pending', 'count': pending_count},
+                {'status': 'Expired', 'count': expired_count}
+            ],
+            'total_schools': total_schools
+        })
+    
+    @action(detail=True, methods=['get'])
+    def students(self, request, pk=None):
+        """Get list of students for a specific school"""
+        from management_admin.models import Student
+        
+        school = self.get_object()
+        students = Student.objects.filter(school=school).select_related('school')
+        
+        # Serialize student data
+        student_data = []
+        for student in students:
+            student_data.append({
+                'email': student.email,
+                'student_id': student.student_id or '',
+                'student_name': student.student_name,
+                'applying_class': student.applying_class,
+                'section': student.section or '',
+                'gender': student.gender,
+                'admission_number': student.admission_number or '',
+                'parent_name': student.parent_name or student.father_name or student.mother_name or '',
+                'parent_phone': student.parent_phone or student.father_phone or student.mother_phone or '',
+            })
+        
+        return Response({
+            'school_id': school.school_id,
+            'school_name': school.school_name,
+            'total_students': len(student_data),
+            'students': student_data
+        })
+    
+    @action(detail=True, methods=['get'])
+    def teachers(self, request, pk=None):
+        """Get list of teachers for a specific school"""
+        from management_admin.models import Teacher
+        
+        school = self.get_object()
+        teachers = Teacher.objects.filter(school_id=school.school_id).select_related('department')
+        
+        # Serialize teacher data
+        teacher_data = []
+        for teacher in teachers:
+            teacher_data.append({
+                'employee_no': teacher.employee_no,
+                'first_name': teacher.first_name,
+                'last_name': teacher.last_name or '',
+                'full_name': f"{teacher.first_name} {teacher.last_name}".strip(),
+                'qualification': teacher.qualification or '',
+                'department': teacher.department.name if teacher.department else '',
+                'subject_specialization': teacher.subject_specialization or '',
+                'class_teacher_class': teacher.class_teacher_class or '',
+                'class_teacher_section': teacher.class_teacher_section or '',
+                'is_class_teacher': teacher.is_class_teacher,
+                'mobile_no': teacher.mobile_no or '',
+                'email': teacher.email or '',
+                'is_active': teacher.is_active,
+            })
+        
+        return Response({
+            'school_id': school.school_id,
+            'school_name': school.school_name,
+            'total_teachers': len(teacher_data),
+            'teachers': teacher_data
+        })
+    
+    @action(detail=True, methods=['get'])
+    def buses(self, request, pk=None):
+        """Get list of buses for a specific school"""
+        from management_admin.models import Bus
+        
+        school = self.get_object()
+        buses = Bus.objects.filter(school_id=school.school_id)
+        
+        # Serialize bus data
+        bus_data = []
+        for bus in buses:
+            bus_data.append({
+                'bus_id': str(bus.bus_number),
+                'bus_number': bus.bus_number,
+                'driver_name': bus.driver_name or '',
+                'driver_phone': bus.driver_phone or '',
+                'capacity': bus.capacity or 0,
+                'route': bus.route_name or '',
+                'status': 'active' if bus.is_active else 'inactive',
+            })
+        
+        return Response({
+            'school_id': school.school_id,
+            'school_name': school.school_name,
+            'total_buses': len(bus_data),
+            'buses': bus_data
         })
 
 

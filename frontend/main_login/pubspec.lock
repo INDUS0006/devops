@@ -709,7 +709,7 @@ packages:
   super_admin_app:
     dependency: "direct main"
     description:
-      path: "../apps/super_admin"
+      path: "../apps/super_admin-sairamcode-frontend"
       relative: true
     source: path
     version: "1.0.0+1"

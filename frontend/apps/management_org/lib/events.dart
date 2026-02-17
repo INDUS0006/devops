@@ -661,25 +661,25 @@ class _EventsManagementPageState extends State<EventsManagementPage> {
                 children: [
                   _StatCard(
                     label: 'Total Events',
-                    value: '$_totalEvents',
+                    value: '',
                     icon: const DynamicCalendarIcon(),
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Upcoming Events',
-                    value: '$_upcomingEvents',
+                    value: '',
                     icon: const Text('🔔', style: TextStyle(fontSize: 40, color: Colors.orange)),
                     color: Colors.orange,
                   ),
                   _StatCard(
                     label: 'Completed Events',
-                    value: '$_completedEvents',
+                    value: '',
                     icon: const Text('✅', style: TextStyle(fontSize: 40, color: Colors.green)),
                     color: Colors.green,
                   ),
                   _StatCard(
                     label: 'Event Categories',
-                    value: '$_eventCategories',
+                    value: '',
                     icon: const Text('🎭', style: TextStyle(fontSize: 40, color: Colors.blue)),
                     color: Colors.blue,
                   ),
@@ -1340,15 +1340,6 @@ class _StatCard extends StatelessWidget {
           children: [
             icon,
             const SizedBox(height: 8),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF333333),
-              ),
-            ),
-            const SizedBox(height: 4),
             Flexible(
               child: Text(
                 label.toUpperCase(),

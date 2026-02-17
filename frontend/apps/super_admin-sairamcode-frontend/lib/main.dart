@@ -9,6 +9,8 @@ import 'admin-add-school.dart' as add_school;
 import 'admin-school-details.dart' as school_details;
 import 'admin-school-management.dart' as school_management;
 import 'admin-support-requests.dart' as support_requests;
+import 'services/admin_api_service.dart';
+import 'widgets/sidebar.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,7 +24,7 @@ void main() async {
 // --- Data Models ---
 
 class School {
-  final int id;
+  final String id;
   final String name;
   final String location;
   final String status;
@@ -43,179 +45,34 @@ class School {
     required this.revenue,
     required this.photo,
   });
+
+  factory School.fromMap(Map<String, dynamic> json) {
+    final stats = json['stats'] as Map<String, dynamic>?;
+    return School(
+      id: json['school_id']?.toString() ?? json['id']?.toString() ?? '',
+      name: json['school_name'] as String? ?? json['name'] as String? ?? 'Unknown School',
+      location: json['location'] as String? ?? 'Unknown Location',
+      status: json['status'] as String? ?? 'active',
+      students: stats != null ? (stats['total_students'] as int? ?? 0) : 0,
+      teachers: stats != null ? (stats['total_teachers'] as int? ?? 0) : 0,
+       // License expiry might not be in the basic list response, default to TBD
+      licenseExpiry: json['license_expiry'] as String? ?? 'TBD',
+      // Revenue might not be in basic list, default to 0
+      revenue: json['revenue'] != null ? '\$${json['revenue']}' : '\$0', 
+      photo: (json['school_name'] as String? ?? 'S').substring(0, 1).toUpperCase(),
+    );
+  }
 }
 
-class Activity {
-  final String icon;
-  final String title;
-  final String description;
-  final String time;
-
-  Activity({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.time,
-  });
-}
-
-// --- Mock Data ---
-
-final List<School> mockSchools = [
-  School(
-    id: 1,
-    name: "St. Mary's High School",
-    location: "New York, NY",
-    status: "active",
-    students: 1250,
-    teachers: 85,
-    licenseExpiry: "2024-12-31",
-    revenue: "\$125,000",
-    photo: "SM",
-  ),
-  School(
-    id: 2,
-    name: "Lincoln Academy",
-    location: "Los Angeles, CA",
-    status: "active",
-    students: 980,
-    teachers: 65,
-    licenseExpiry: "2024-11-15",
-    revenue: "\$98,000",
-    photo: "LA",
-  ),
-  School(
-    id: 3,
-    name: "Riverside School",
-    location: "Chicago, IL",
-    status: "pending",
-    students: 750,
-    teachers: 45,
-    licenseExpiry: "2024-10-20",
-    revenue: "\$75,000",
-    photo: "RS",
-  ),
-  School(
-    id: 4,
-    name: "Oakwood Preparatory",
-    location: "Houston, TX",
-    status: "active",
-    students: 1100,
-    teachers: 72,
-    licenseExpiry: "2025-01-15",
-    revenue: "\$110,000",
-    photo: "OP",
-  ),
-  School(
-    id: 5,
-    name: "Sunset Elementary",
-    location: "Miami, FL",
-    status: "expired",
-    students: 600,
-    teachers: 38,
-    licenseExpiry: "2024-08-30",
-    revenue: "\$60,000",
-    photo: "SE",
-  ),
-  School(
-    id: 6,
-    name: "Eastside High",
-    location: "Boston, MA",
-    status: "active",
-    students: 1050,
-    teachers: 70,
-    licenseExpiry: "2025-03-20",
-    revenue: "\$105,000",
-    photo: "EH",
-  ),
-  School(
-    id: 7,
-    name: "Westbrook Middle",
-    location: "Denver, CO",
-    status: "pending",
-    students: 820,
-    teachers: 55,
-    licenseExpiry: "2024-12-05",
-    revenue: "\$82,000",
-    photo: "WM",
-  ),
-  School(
-    id: 8,
-    name: "Central Primary",
-    location: "Dallas, TX",
-    status: "active",
-    students: 450,
-    teachers: 25,
-    licenseExpiry: "2025-05-10",
-    revenue: "\$45,000",
-    photo: "CP",
-  ),
-];
-
-final List<Activity> mockActivities = [
-  Activity(
-    icon: "🏫",
-    title: "New School Registration",
-    description: "Lincoln Academy completed registration",
-    time: "2 hours ago",
-  ),
-  Activity(
-    icon: "📋",
-    title: "License Renewal",
-    description: "St. Mary's license renewed for 2025",
-    time: "4 hours ago",
-  ),
-  Activity(
-    icon: "💰",
-    title: "Payment Received",
-    description: "Riverside School payment processed",
-    time: "6 hours ago",
-  ),
-  Activity(
-    icon: "⚠️",
-    title: "License Expiry Alert",
-    description: "Sunset Elementary license expired",
-    time: "1 day ago",
-  ),
-  Activity(
-    icon: "📊",
-    title: "Monthly Report",
-    description: "January revenue report generated",
-    time: "1 day ago",
-  ),
-];
-
-final Map<String, dynamic> mockStats = {
-  'schools': mockSchools.length,
-  'students': '12,450',
-  'teachers': 680,
-  'buses': 156,
-  'revenue': '\$2.4M',
-  'licenses': 28,
-};
-
-final List<double> revenueData = const [125, 98, 75, 110, 60, 85, 95];
-final List<String> revenueMonths = const [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-];
-
-final List<Map<String, dynamic>> licenseData = [
-  {'status': 'Active', 'count': 18, 'color': Colors.blue},
-  {'status': 'Pending', 'count': 5, 'color': Colors.amber},
-  {'status': 'Expired', 'count': 3, 'color': Colors.red},
-  {'status': 'Renewal', 'count': 2, 'color': Colors.orange},
-];
+// --- Mock Data Removed ---
+// Empty lists as placeholders/defaults
+List<School> _cachedSchools = [];
+Map<String, dynamic> _cachedStats = {};
 
 // --- Styles/Colors Map (for status-based coloring) ---
 
 Map<String, Color> getStatusColor(String status) {
-  switch (status) {
+  switch (status.toLowerCase()) {
     case 'active':
       return {
         'text': const Color(0xFF28a745),
@@ -252,15 +109,12 @@ class AdminDashboardApp extends StatelessWidget {
       theme: ThemeData(
         scaffoldBackgroundColor: const Color(0xFFf8f9fa),
         textTheme: GoogleFonts.interTextTheme(
-          // Use a modern font like Inter for 'Segoe UI' effect
           Theme.of(context).textTheme,
         ),
         colorScheme: ColorScheme.fromSwatch(primarySwatch: Colors.blue)
             .copyWith(
-              secondary: const Color(
-                0xFF007bff,
-              ), // Primary color for highlights
-              surface: const Color(0xFFf8f9fa), // Background color
+              secondary: const Color(0xFF007bff),
+              surface: const Color(0xFFf8f9fa),
             ),
       ),
       home: const AdminDashboardScreen(),
@@ -282,6 +136,52 @@ class AdminDashboardScreen extends StatefulWidget {
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   DashboardView _currentView = DashboardView.dashboard;
+  final AdminApiService _adminApiService = AdminApiService();
+  
+  Map<String, dynamic> dashboardStats = {
+    'schools': 0,
+    'students': 0,
+    'teachers': 0,
+    'buses': 0,
+    'revenue': 0,
+    'licenses': 0,
+  };
+  List<School> recentSchools = [];
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboardData();
+  }
+
+  Future<void> _loadDashboardData() async {
+    setState(() => isLoading = true);
+    
+    try {
+      final stats = await _adminApiService.fetchDashboardStats();
+      final schoolsData = await _adminApiService.fetchSchools();
+      
+      final List<School> schools = schoolsData.map((data) {
+        if (data is Map<String, dynamic>) {
+          return School.fromMap(data);
+        }
+        return School.fromMap({});
+      }).toList();
+
+      if (mounted) {
+        setState(() {
+          dashboardStats = stats;
+          recentSchools = schools;
+          _cachedSchools = schools; // Cache for other views
+          isLoading = false;
+        });
+      }
+    } catch (e) {
+      print("Error loading dashboard data: $e");
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
 
   void _navigateTo(DashboardView view) {
     setState(() {
@@ -292,11 +192,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Widget _buildCurrentBody(bool isLargeScreen) {
     switch (_currentView) {
       case DashboardView.dashboard:
-        return const DashboardBody();
+        return isLoading 
+            ? const Center(child: CircularProgressIndicator()) 
+            : DashboardBody(stats: dashboardStats, schools: recentSchools);
       case DashboardView.schoolsList:
         return SchoolsListView(
-          // Pass the navigation method down to the list view's header
           onBack: () => _navigateTo(DashboardView.dashboard),
+          schools: _cachedSchools,
         );
     }
   }
@@ -310,10 +212,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         children: [
           if (isLargeScreen) const Sidebar(),
           Expanded(
-            child: SafeArea(
-              child: Column(
-                children: [
-                // Display the correct header based on the view state
+            child: Column(
+              children: [
                 if (!isLargeScreen)
                   MobileHeader(
                     currentView: _currentView,
@@ -336,12 +236,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ),
                 ),
               ],
-              ),
             ),
           ),
         ],
       ),
-      // Use a Drawer for the sidebar on mobile
       drawer: isLargeScreen ? null : const Sidebar(),
     );
   }
@@ -349,348 +247,31 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
 // --- Dashboard Body Widget ---
 class DashboardBody extends StatelessWidget {
-  const DashboardBody({super.key});
+  final Map<String, dynamic> stats;
+  final List<School> schools;
+
+  const DashboardBody({super.key, required this.stats, required this.schools});
 
   @override
   Widget build(BuildContext context) {
-    // We need the state to change the view, so we get the state object
     final state = context.findAncestorStateOfType<_AdminDashboardScreenState>();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const StatsGrid(),
+        StatsGrid(stats: stats), // Pass stats here
         const SizedBox(height: 30),
-        // Pass the state navigation to the Schools Section
         LicensedSchoolsSection(
           onViewAll: () => state?._navigateTo(DashboardView.schoolsList),
+          schools: schools, // Pass data here
         ),
-        const SizedBox(height: 30),
-        const AnalyticsReportsSection(),
-        const SizedBox(height: 30),
-        const RecentActivitiesSection(),
+
       ],
     );
   }
 }
 
-// --- Sidebar Widget ---
 
-class Sidebar extends StatefulWidget {
-  final String initialActiveSection;
-  
-  const Sidebar({
-    super.key,
-    this.initialActiveSection = 'dashboard',
-  });
-
-  @override
-  State<Sidebar> createState() => _SidebarState();
-}
-
-class _SidebarState extends State<Sidebar> {
-  late String activeSection;
-  
-  @override
-  void initState() {
-    super.initState();
-    activeSection = widget.initialActiveSection;
-  }
-
-  void navigateTo(String section) {
-    setState(() {
-      activeSection = section;
-    });
-    
-    // Close drawer on mobile
-    if (Scaffold.of(context).hasDrawer) {
-      Navigator.of(context).pop();
-    }
-    
-    // Navigate to the corresponding screen
-    Widget? targetScreen;
-    switch (section) {
-      case 'dashboard':
-        // Stay on current screen (dashboard) - navigate back to home
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (context) => const AdminDashboardScreen()),
-          (route) => false,
-        );
-        return;
-      case 'schools':
-        targetScreen = const schools.AdminDashboard();
-        break;
-      case 'revenue':
-        targetScreen = const revenue.RevenueDashboard();
-        break;
-      case 'licenses':
-      case 'school_management':
-        // Navigate to school management for licenses
-        targetScreen = const school_management.SchoolDashboard();
-        break;
-      case 'billing':
-        targetScreen = const billing.BillingDashboard();
-        break;
-      case 'support_requests':
-        targetScreen = const support_requests.SupportRequestsDashboard();
-        break;
-      case 'reports':
-        // For now, show a placeholder - you can create admin-reports.dart later
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reports page coming soon')),
-        );
-        return;
-      case 'settings':
-        // For now, show a placeholder - you can create admin-settings.dart later
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Settings page coming soon')),
-        );
-        return;
-    }
-    
-    // Navigate to the target screen
-    if (targetScreen != null) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (context) => targetScreen!),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 280,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(right: BorderSide(color: Color(0xFFe9ecef))),
-        boxShadow: [
-          BoxShadow(
-            color: Color.fromRGBO(0, 0, 0, 0.1),
-            offset: Offset(2, 0),
-            blurRadius: 10,
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Logo - Fixed at top
-          Container(
-            margin: const EdgeInsets.only(bottom: 20),
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF007bff), Color(0xFF0056b3)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  '🏫 SMS',
-                  style: GoogleFonts.inter(
-                    fontSize: 24,
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                const Text(
-                  'School Management System',
-                  style: TextStyle(fontSize: 12, color: Colors.white70),
-                ),
-              ],
-            ),
-          ),
-          // Nav Menu - Scrollable
-          Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SidebarNavItem(
-                    icon: '📊',
-                    title: 'Dashboard',
-                    isActive: activeSection == 'dashboard',
-                    onTap: () => navigateTo('dashboard'),
-                  ),
-                  SidebarNavItem(
-                    icon: '🏫',
-                    title: 'Schools',
-                    isActive: activeSection == 'schools',
-                    onTap: () => navigateTo('schools'),
-                  ),
-                  SidebarNavItem(
-                    icon: '➕',
-                    title: 'Add School',
-                    isActive: activeSection == 'add_school',
-                    onTap: () async {
-                      setState(() {
-                        activeSection = 'add_school';
-                      });
-                      if (Scaffold.of(context).hasDrawer) {
-                        Navigator.of(context).pop();
-                      }
-                      // Navigate and wait for result
-                      final result = await Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (context) => const add_school.AddSchoolScreen(),
-                        ),
-                      );
-                      // If school was added successfully, navigate to schools list with refresh flag
-                      if (result == true) {
-                        // Navigate to schools list and refresh
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (context) => const schools.AdminDashboard(refreshOnMount: true),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  SidebarNavItem(
-                    icon: '📋',
-                    title: 'Licenses',
-                    isActive: activeSection == 'licenses',
-                    onTap: () => navigateTo('licenses'),
-                  ),
-                  SidebarNavItem(
-                    icon: '💰',
-                    title: 'Revenue',
-                    isActive: activeSection == 'revenue',
-                    onTap: () => navigateTo('revenue'),
-                  ),
-                  SidebarNavItem(
-                    icon: '💳',
-                    title: 'Billing',
-                    isActive: activeSection == 'billing',
-                    onTap: () => navigateTo('billing'),
-                  ),
-                  SidebarNavItem(
-                    icon: '📈',
-                    title: 'Reports',
-                    isActive: activeSection == 'reports',
-                    onTap: () => navigateTo('reports'),
-                  ),
-                  SidebarNavItem(
-                    icon: '⚙️',
-                    title: 'Settings',
-                    isActive: activeSection == 'settings',
-                    onTap: () => navigateTo('settings'),
-                  ),
-                  SidebarNavItem(
-                    icon: Icons.contact_support,
-                    title: 'Support Requests',
-                    isActive: activeSection == 'support_requests',
-                    onTap: () => navigateTo('support_requests'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class SidebarNavItem extends StatefulWidget {
-  final dynamic icon;
-  final String title;
-  final bool isActive;
-  final VoidCallback onTap;
-
-  const SidebarNavItem({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.isActive,
-    required this.onTap,
-  });
-
-  @override
-  State<SidebarNavItem> createState() => _SidebarNavItemState();
-}
-
-class _SidebarNavItemState extends State<SidebarNavItem> {
-  bool _isHovering = false;
-
-  @override
-  Widget build(BuildContext context) {
-    const primaryColor = Color(0xFF007bff);
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10.0),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _isHovering = true),
-        onExit: (_) => setState(() => _isHovering = false),
-        child: InkWell(
-          onTap: widget.onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
-            decoration: BoxDecoration(
-              color: widget.isActive
-                  ? primaryColor
-                  : (_isHovering
-                        ? const Color(0xFFe9ecef)
-                        : const Color(0xFFf8f9fa)),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: widget.isActive
-                    ? primaryColor
-                    : (_isHovering
-                          ? const Color(0xFFced4da)
-                          : const Color(0xFFe9ecef)),
-                width: 1,
-              ),
-              gradient: widget.isActive
-                  ? const LinearGradient(
-                      colors: [primaryColor, Color(0xFF0056b3)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    )
-                  : null,
-            ),
-            child: Row(
-              children: [
-                widget.icon is IconData
-                    ? Icon(
-                        widget.icon,
-                        size: 20,
-                        color: widget.isActive ? Colors.white : Colors.black,
-                      )
-                    : Text(
-                        widget.icon,
-                        style: TextStyle(
-                          fontSize: 18,
-                          color: widget.isActive ? Colors.white : Colors.black,
-                        ),
-                      ),
-                const SizedBox(width: 12),
-                Text(
-                  widget.title,
-                  style: TextStyle(
-                    color: widget.isActive
-                        ? Colors.white
-                        : const Color(0xFF333333),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// --- Header Widgets (Updated) ---
 
 class Header extends StatelessWidget {
   final DashboardView currentView;
@@ -732,100 +313,51 @@ class Header extends StatelessWidget {
             children: [
               const UserInfo(),
               const SizedBox(width: 15),
-              // Logout button - show on dashboard page
-              if (!isDetailView)
-                ElevatedButton.icon(
-                  onPressed: () {
-                    showDialog(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        title: const Text('Logout'),
-                        content: const Text('Are you sure you want to logout?'),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Cancel'),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.pop(context);
-                              // Navigate to main login page
-                              Navigator.pushAndRemoveUntil(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const main_login.LoginScreen(),
-                                ),
-                                (route) => false,
-                              );
-                            },
-                            child: const Text('Logout', style: TextStyle(color: Colors.red)),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.logout, size: 18),
-                  label: const Text('Logout'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFdc3545),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
+              ElevatedButton.icon(
+                onPressed: () {
+                  showDialog(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Logout'),
+                      content: const Text('Are you sure you want to logout?'),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            Navigator.pushAndRemoveUntil(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => const main_login.LoginScreen(),
+                              ),
+                              (route) => false,
+                            );
+                          },
+                          child: const Text('Logout', style: TextStyle(color: Colors.red)),
+                        ),
+                      ],
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    elevation: 0,
+                  );
+                },
+                icon: const Icon(Icons.logout, size: 18),
+                label: const Text('Logout'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFdc3545),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
                   ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  elevation: 0,
                 ),
+              ),
               if (isDetailView) ...[
-                // Logout button - also show on detail views
-                ElevatedButton.icon(
-                  onPressed: () {
-                    showDialog(
-                      context: context,
-                      builder: (context) => AlertDialog(
-                        title: const Text('Logout'),
-                        content: const Text('Are you sure you want to logout?'),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Cancel'),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.pop(context);
-                              // Navigate to main login page
-                              Navigator.pushAndRemoveUntil(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const main_login.LoginScreen(),
-                                ),
-                                (route) => false,
-                              );
-                            },
-                            child: const Text('Logout', style: TextStyle(color: Colors.red)),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.logout, size: 18),
-                  label: const Text('Logout'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFdc3545),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
                 const SizedBox(width: 15),
                 ElevatedButton.icon(
                   onPressed: onBack,
@@ -853,7 +385,6 @@ class Header extends StatelessWidget {
   }
 }
 
-// For screens where the sidebar is not visible (mobile/tablet), show a mobile header with a menu button
 class MobileHeader extends StatelessWidget {
   final DashboardView currentView;
   final VoidCallback onBack;
@@ -908,7 +439,6 @@ class MobileHeader extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
           ),
-          // Logout button for mobile header
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () {
@@ -925,7 +455,6 @@ class MobileHeader extends StatelessWidget {
                     TextButton(
                       onPressed: () {
                         Navigator.pop(context);
-                        // Navigate to main login page
                         Navigator.pushAndRemoveUntil(
                           context,
                           MaterialPageRoute(
@@ -944,23 +473,10 @@ class MobileHeader extends StatelessWidget {
             color: const Color(0xFFdc3545),
           ),
           if (isDetailView)
-            ElevatedButton.icon(
-              onPressed: onBack,
-              icon: const Icon(Icons.arrow_back, size: 18),
-              label: const Text('Back'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6c757d),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                elevation: 0,
-              ),
-            ),
+             IconButton(
+               icon: const Icon(Icons.arrow_back),
+               onPressed: onBack,
+             ),
         ],
       ),
     );
@@ -1015,17 +531,19 @@ class UserInfo extends StatelessWidget {
   }
 }
 
-// --- Stats Grid Widget (FIXED: childAspectRatio changed from 1.25 to 1.15) ---
+// --- Stats Grid Widget ---
 
 class StatsGrid extends StatelessWidget {
-  const StatsGrid({super.key});
+  final Map<String, dynamic> stats;
+
+  const StatsGrid({super.key, required this.stats});
 
   @override
   Widget build(BuildContext context) {
     final List<Map<String, dynamic>> statsData = [
       {
         'label': 'Total Schools',
-        'number': mockStats['schools'].toString(),
+        'number': stats['schools'].toString(),
         'icon': '🏫',
         'color': const Color(0xFF007bff),
         'description': 'Click to manage licensed schools',
@@ -1033,7 +551,7 @@ class StatsGrid extends StatelessWidget {
       },
       {
         'label': 'Total Students',
-        'number': mockStats['students'].toString(),
+        'number': stats['students'].toString(),
         'icon': '👥',
         'color': const Color(0xFF28a745),
         'description': 'Across all licensed schools',
@@ -1041,7 +559,7 @@ class StatsGrid extends StatelessWidget {
       },
       {
         'label': 'Total Teachers',
-        'number': mockStats['teachers'].toString(),
+        'number': stats['teachers'].toString(),
         'icon': '👨‍🏫',
         'color': const Color(0xFFFFC107),
         'description': 'Across all licensed schools',
@@ -1049,7 +567,7 @@ class StatsGrid extends StatelessWidget {
       },
       {
         'label': 'Total Buses',
-        'number': mockStats['buses'].toString(),
+        'number': stats['buses'].toString(),
         'icon': '🚌',
         'color': const Color(0xFF17a2b8),
         'description': 'Transportation fleet',
@@ -1057,7 +575,7 @@ class StatsGrid extends StatelessWidget {
       },
       {
         'label': 'Total Revenue',
-        'number': mockStats['revenue'].toString(),
+        'number': '\$${stats['revenue']}', // Assuming revenue is int
         'icon': '💰',
         'color': const Color(0xFF6f42c1),
         'description': 'Annual license revenue',
@@ -1065,7 +583,7 @@ class StatsGrid extends StatelessWidget {
       },
       {
         'label': 'Active Licenses',
-        'number': mockStats['licenses'].toString(),
+        'number': stats['licenses'].toString(),
         'icon': '📋',
         'color': const Color(0xFFfd7e14),
         'description': 'Valid school licenses',
@@ -1073,7 +591,6 @@ class StatsGrid extends StatelessWidget {
       },
     ];
 
-    // FIX APPLIED HERE: childAspectRatio changed from 1.25 to 1.15
     return LayoutBuilder(
       builder: (context, constraints) {
         final screenWidth = constraints.maxWidth;
@@ -1113,7 +630,6 @@ class StatsGrid extends StatelessWidget {
           color: stat['color'],
           description: stat['description'],
           onTap: () {
-            // Navigate based on section
             final section = stat['section'] as String;
             final state = context.findAncestorStateOfType<_AdminDashboardScreenState>();
             if (state != null) {
@@ -1122,7 +638,7 @@ class StatsGrid extends StatelessWidget {
                   state._navigateTo(DashboardView.schoolsList);
                   break;
                 case 'students':
-                  // Navigate to school management page with students view
+                  // Navigate to SchoolDashboard with students view
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (context) => const school_management.SchoolDashboard(
@@ -1132,7 +648,7 @@ class StatsGrid extends StatelessWidget {
                   );
                   break;
                 case 'teachers':
-                  // Navigate to school management page with teachers view
+                  // Navigate to SchoolDashboard with teachers view
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (context) => const school_management.SchoolDashboard(
@@ -1142,7 +658,7 @@ class StatsGrid extends StatelessWidget {
                   );
                   break;
                 case 'buses':
-                  // Navigate to school management page with buses view
+                  // Navigate to SchoolDashboard with buses view
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (context) => const school_management.SchoolDashboard(
@@ -1203,10 +719,8 @@ class _StatCardState extends State<StatCard> {
 
   @override
   Widget build(BuildContext context) {
-    // Determine the shadow parameters based on hover state
     final List<BoxShadow> boxShadows = _isHovering
         ? [
-            // Prominent shadow on hover (equivalent to higher elevation)
             BoxShadow(
               color: widget.color.withValues(alpha: 0.35),
               offset: const Offset(0, 8),
@@ -1215,7 +729,6 @@ class _StatCardState extends State<StatCard> {
             ),
           ]
         : [
-            // Default, subtle shadow when not hovering
             const BoxShadow(
               color: Color.fromRGBO(0, 0, 0, 0.1),
               offset: Offset(0, 2),
@@ -1241,7 +754,6 @@ class _StatCardState extends State<StatCard> {
               color: _isHovering ? widget.color : const Color(0xFFe9ecef),
               width: _isHovering ? 2 : 1,
             ),
-            // The BoxShadow list now handles the elevation animation
             boxShadow: boxShadows,
           ),
           padding: const EdgeInsets.all(20),
@@ -1254,12 +766,15 @@ class _StatCardState extends State<StatCard> {
                 style: TextStyle(fontSize: 32, color: widget.color),
               ),
               const SizedBox(height: 10),
-              Text(
-                widget.number,
-                style: GoogleFonts.inter(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: const Color(0xFF333333),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.number,
+                  style: GoogleFonts.inter(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                    color: const Color(0xFF333333),
+                  ),
                 ),
               ),
               const SizedBox(height: 5),
@@ -1287,39 +802,48 @@ class _StatCardState extends State<StatCard> {
   }
 }
 
-// --- Licensed Schools Section (Updated with View All callback) ---
+// --- Licensed Schools Section ---
 
 class LicensedSchoolsSection extends StatefulWidget {
   final VoidCallback onViewAll;
+  final List<School> schools;
 
-  const LicensedSchoolsSection({super.key, required this.onViewAll});
+  const LicensedSchoolsSection({super.key, required this.onViewAll, required this.schools});
 
   @override
   State<LicensedSchoolsSection> createState() => _LicensedSchoolsSectionState();
 }
 
 class _LicensedSchoolsSectionState extends State<LicensedSchoolsSection> {
-  String _selectedStatus =
-      'All'; // State for selected filter: All, active, pending, expired
+  String _selectedStatus = 'All';
 
   void _showSchoolDetails(BuildContext context, School school) {
-    // Navigate to school details page
+    // Convert main.dart School model to admin-schools.dart School model
+    final targetSchool = schools.School(
+      id: school.id,
+      name: school.name,
+      location: school.location,
+      students: school.students,
+      teachers: school.teachers,
+      buses: 0, // Not available in dashboard summary
+      status: school.status,
+      licenseExpiry: school.licenseExpiry,
+    );
+
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => const school_details.SchoolDetailsScreen(),
+        builder: (context) => school_details.SchoolDetailsScreen(school: targetSchool),
       ),
     );
   }
 
   List<School> get _filteredSchools {
-    // Show only the first 5 schools on the overview
-    List<School> schools = mockSchools.take(5).toList();
+    List<School> schools = widget.schools.take(5).toList();
 
     if (_selectedStatus == 'All') {
       return schools;
     }
 
-    // Filter by the selected status (case-insensitive)
     return schools
         .where((s) => s.status.toLowerCase() == _selectedStatus.toLowerCase())
         .toList();
@@ -1331,7 +855,6 @@ class _LicensedSchoolsSectionState extends State<LicensedSchoolsSection> {
 
     return SectionCard(
       title: '🏫 Licensed Schools',
-      // The actions row now holds the Add School, Status Filter, and View All buttons
       actions: LayoutBuilder(
         builder: (context, constraints) {
           final isMobile = constraints.maxWidth < 600;
@@ -1520,12 +1043,11 @@ class _LicensedSchoolsSectionState extends State<LicensedSchoolsSection> {
   }
 }
 
-// --- Detail List View (New Component - UPDATED FOR MOBILE STACKING) ---
-
 class SchoolsListView extends StatefulWidget {
   final VoidCallback onBack;
+  final List<School> schools;
 
-  const SchoolsListView({super.key, required this.onBack});
+  const SchoolsListView({super.key, required this.onBack, required this.schools});
 
   @override
   State<SchoolsListView> createState() => _SchoolsListViewState();
@@ -1534,10 +1056,10 @@ class SchoolsListView extends StatefulWidget {
 class _SchoolsListViewState extends State<SchoolsListView> {
   String _searchQuery = '';
   String? _selectedStatus;
-  final double _mobileBreakpoint = 600; // Define mobile breakpoint
+  final double _mobileBreakpoint = 600;
 
   List<School> get _filteredSchools {
-    List<School> list = mockSchools;
+    List<School> list = widget.schools;
 
     if (_searchQuery.isNotEmpty) {
       list = list
@@ -1558,10 +1080,21 @@ class _SchoolsListViewState extends State<SchoolsListView> {
   }
 
   void _showSchoolDetails(BuildContext context, School school) {
-    // Navigate to school details page
+    // Convert main.dart School model to admin-schools.dart School model
+    final targetSchool = schools.School(
+      id: school.id,
+      name: school.name,
+      location: school.location,
+      students: school.students,
+      teachers: school.teachers,
+      buses: 0, // Not available in dashboard summary
+      status: school.status,
+      licenseExpiry: school.licenseExpiry,
+    );
+
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => const school_details.SchoolDetailsScreen(),
+        builder: (context) => school_details.SchoolDetailsScreen(school: targetSchool),
       ),
     );
   }
@@ -1629,7 +1162,6 @@ class _SchoolsListViewState extends State<SchoolsListView> {
           title: '🏫 All Licensed Schools (${_filteredSchools.length})',
           actions: ElevatedButton.icon(
             onPressed: () {
-              // Navigate to Add School page
               Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (context) => const add_school.AddSchoolScreen(),
@@ -1651,7 +1183,6 @@ class _SchoolsListViewState extends State<SchoolsListView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // --- Responsive Search and Filter Bar ---
               isMobile
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1668,9 +1199,7 @@ class _SchoolsListViewState extends State<SchoolsListView> {
                         _buildFilterDropdown(),
                       ],
                     ),
-              // ----------------------------------------
               const SizedBox(height: 20),
-              // Schools List
               ..._filteredSchools.map(
                 (school) => SchoolItem(
                   school: school,
@@ -1694,10 +1223,6 @@ class _SchoolsListViewState extends State<SchoolsListView> {
     );
   }
 }
-
-// Detail item helper removed (dialogs/details disabled)
-
-// Detail dialog removed: details are disabled in this trimmed build
 
 class SchoolItem extends StatefulWidget {
   final School school;
@@ -1828,397 +1353,7 @@ class _SchoolItemState extends State<SchoolItem> {
   }
 }
 
-// --- Analytics & Reports Section (Updated for side-by-side charts on wide screens) ---
 
-class AnalyticsReportsSection extends StatelessWidget {
-  const AnalyticsReportsSection({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return SectionCard(
-      title: '📊 Analytics & Reports',
-      actions: const SizedBox.shrink(),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Breakpoint for switching from stacked to side-by-side
-          if (constraints.maxWidth > 650) {
-            // Side-by-side view (Row)
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: RevenueChartCard(
-                    revenueData: revenueData,
-                    revenueMonths: revenueMonths,
-                  ),
-                ),
-                const SizedBox(width: 20),
-                Expanded(child: LicenseStatusCard(licenseData: licenseData)),
-              ],
-            );
-          } else {
-            // Stacked view (Column) for smaller screens
-            return Column(
-              children: [
-                RevenueChartCard(
-                  revenueData: revenueData,
-                  revenueMonths: revenueMonths,
-                ),
-                const SizedBox(height: 20),
-                LicenseStatusCard(licenseData: licenseData),
-              ],
-            );
-          }
-        },
-      ),
-    );
-  }
-}
-
-class RevenueChartCard extends StatelessWidget {
-  final List<double> revenueData;
-  final List<String> revenueMonths;
-
-  const RevenueChartCard({
-    super.key,
-    required this.revenueData,
-    required this.revenueMonths,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final maxRevenue = revenueData.reduce((a, b) => a > b ? a : b);
-    const chartHeight = 250.0;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: const [
-          BoxShadow(
-            color: Color.fromRGBO(0, 0, 0, 0.1),
-            offset: Offset(0, 2),
-            blurRadius: 10,
-          ),
-        ],
-        border: Border.all(color: const Color(0xFFe9ecef)),
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Revenue Dashboard',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF333333),
-            ),
-          ),
-          const SizedBox(height: 15),
-          Container(
-            height: chartHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            decoration: BoxDecoration(
-              color: const Color(0xFFf8f9fa),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: List.generate(revenueData.length, (index) {
-                final heightFactor = revenueData[index] / maxRevenue;
-                final barHeight =
-                    chartHeight * 0.8 * heightFactor; // 80% of container height
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Container(
-                        height: barHeight,
-                        width: 30,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF007bff), Color(0xFF0056b3)],
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                          ),
-                          borderRadius: BorderRadius.circular(5).copyWith(
-                            bottomLeft: Radius.zero,
-                            bottomRight: Radius.zero,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        revenueMonths[index],
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF666666),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 15), // space for bottom padding
-                    ],
-                  ),
-                );
-              }),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class LicenseStatusCard extends StatelessWidget {
-  final List<Map<String, dynamic>> licenseData;
-
-  const LicenseStatusCard({super.key, required this.licenseData});
-
-  @override
-  Widget build(BuildContext context) {
-    const totalLicenses = 28.0;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(15),
-        boxShadow: const [
-          BoxShadow(
-            color: Color.fromRGBO(0, 0, 0, 0.1),
-            offset: Offset(0, 2),
-            blurRadius: 10,
-          ),
-        ],
-        border: Border.all(color: const Color(0xFFe9ecef)),
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'License Status',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF333333),
-            ),
-          ),
-          const SizedBox(height: 15),
-          ...licenseData.map((item) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10.0),
-              child: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFf8f9fa),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border(
-                    left: BorderSide(color: item['color'] as Color, width: 4),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      item['status'].toString(),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF333333),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        SizedBox(
-                          width: 100,
-                          height: 8,
-                          child: Stack(
-                            children: [
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: const Color.fromRGBO(0, 123, 255, 0.2),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                              FractionallySizedBox(
-                                widthFactor: item['count'] / totalLicenses,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      colors: [
-                                        Color(0xFF007bff),
-                                        Color(0xFF0056b3),
-                                      ],
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                    ),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          item['count'].toString(),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: item['color'] as Color,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-}
-
-// --- Recent Activities Section ---
-
-class RecentActivitiesSection extends StatelessWidget {
-  const RecentActivitiesSection({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return SectionCard(
-      title: '🎯 Recent Activities',
-      actions: const SizedBox.shrink(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: mockActivities
-            .map((activity) => ActivityItem(activity: activity))
-            .toList(),
-      ),
-    );
-  }
-}
-
-class ActivityItem extends StatefulWidget {
-  final Activity activity;
-
-  const ActivityItem({super.key, required this.activity});
-
-  @override
-  State<ActivityItem> createState() => _ActivityItemState();
-}
-
-class _ActivityItemState extends State<ActivityItem> {
-  bool _isHovering = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10.0),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _isHovering = true),
-        onExit: (_) => setState(() => _isHovering = false),
-        child: InkWell(
-          onTap: () {
-            // Show activity details
-            showDialog(
-              context: context,
-              builder: (BuildContext dialogContext) {
-                return AlertDialog(
-                  title: Text(widget.activity.title),
-                  content: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(widget.activity.description),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Time: ${widget.activity.time}',
-                        style: const TextStyle(fontSize: 12, color: Colors.grey),
-                      ),
-                    ],
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      child: const Text('Close'),
-                    ),
-                  ],
-                );
-              },
-            );
-          },
-          borderRadius: BorderRadius.circular(10),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              color: _isHovering
-                  ? const Color(0xFFe9ecef)
-                  : const Color(0xFFf8f9fa),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: _isHovering
-                    ? const Color(0xFFced4da)
-                    : const Color(0xFFe9ecef),
-                width: 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF007bff), Color(0xFF0056b3)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  child: Center(
-                    child: Text(
-                      widget.activity.icon,
-                      style: const TextStyle(color: Colors.white, fontSize: 16),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.activity.title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    Text(
-                      '${widget.activity.description} • ${widget.activity.time}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF666666),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// --- Reusable Section Card Wrapper ---
 
 class SectionCard extends StatelessWidget {
   final String title;

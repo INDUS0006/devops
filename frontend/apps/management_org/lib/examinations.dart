@@ -873,25 +873,25 @@ class _StatsOverview extends StatelessWidget {
             children: [
               _StatCard(
                 label: 'Total Exams',
-                value: '${stats['total']}',
+                value: '',
                 icon: '📝',
                 color: const Color(0xFF667EEA),
               ),
               _StatCard(
                 label: 'Upcoming',
-                value: '${stats['upcoming']}',
+                value: '',
                 icon: '📅',
                 color: Colors.orange,
               ),
               _StatCard(
                 label: 'Completed',
-                value: '${stats['completed']}',
+                value: '',
                 icon: '✅',
                 color: Colors.green,
               ),
               _StatCard(
                 label: 'Avg Marks',
-                value: '${stats['avg']}%',
+                value: '',
                 icon: '📈',
                 color: Colors.blue,
               ),
@@ -933,15 +933,6 @@ class _StatCard extends StatelessWidget {
           children: [
             Text(icon, style: TextStyle(fontSize: 40, color: color)),
             const SizedBox(height: 10),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF333333),
-              ),
-            ),
-            const SizedBox(height: 5),
             Text(
               label.toUpperCase(),
               textAlign: TextAlign.center,
