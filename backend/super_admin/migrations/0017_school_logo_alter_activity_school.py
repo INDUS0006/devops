@@ -11,14 +11,30 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='school',
-            name='logo',
-            field=models.FileField(blank=True, help_text='School logo image', null=True, upload_to='school_logos/'),
-        ),
-        migrations.AlterField(
-            model_name='activity',
-            name='school',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to='super_admin.school'),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='school',
+                    name='logo',
+                    field=models.FileField(blank=True, help_text='School logo image', null=True, upload_to='school_logos/'),
+                ),
+                migrations.AlterField(
+                    model_name='activity',
+                    name='school',
+                    field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, to='super_admin.school'),
+                ),
+            ],
+            database_operations=[
+                migrations.RunSQL(
+                    sql=[
+                        "ALTER TABLE schools ADD COLUMN IF NOT EXISTS logo varchar(100) NULL;",
+                        "ALTER TABLE activities ALTER COLUMN school_id SET NOT NULL;",
+                    ],
+                    reverse_sql=[
+                        "ALTER TABLE schools DROP COLUMN IF EXISTS logo;",
+                        "ALTER TABLE activities ALTER COLUMN school_id DROP NOT NULL;",
+                    ],
+                )
+            ],
         ),
     ]

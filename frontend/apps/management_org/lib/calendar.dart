@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
 
+import 'package:main_login/main.dart' as main_login;
 import 'dashboard.dart';
 import 'fees.dart';
 import 'widgets/school_profile_header.dart';
@@ -207,16 +208,20 @@ class _CalendarManagementPageState extends State<CalendarManagementPage> {
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ApiService().userRole == 'financial'
-              ? FeesManagementPage()
-              : DashboardPage(),
-        ),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -243,6 +248,55 @@ class _CalendarManagementPageState extends State<CalendarManagementPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
       ),
     );
   }
@@ -440,41 +494,48 @@ class _CalendarManagementPageState extends State<CalendarManagementPage> {
           ),
         ],
       ),
-      child: Row(
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: Builder(
+        builder: (context) {
+          final narrow = MediaQuery.sizeOf(context).width < 500;
+          return Row(
             children: [
-              Row(
-                children: [
-                  const DynamicCalendarIcon(),
-                  const SizedBox(width: 15),
-                  const Text(
-                    "School Calendar",
-                    style: TextStyle(
-                      color: Color(0xFF333333),
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
+              Expanded(
+                child: Row(
+                  children: [
+                    const DynamicCalendarIcon(),
+                    const SizedBox(width: 15),
+                    Text(
+                      "Calendar",
+                      style: TextStyle(
+                        color: const Color(0xFF333333),
+                        fontSize: narrow ? 18 : 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
                     ),
-                  ),
+                  ],
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (narrow) ...[
+                    SchoolProfileHeader(apiService: ApiService(), compact: true),
+                    const SizedBox(width: 8),
+                    _buildBackButtonCompact(),
+                    const SizedBox(width: 8),
+                    _buildLogoutButtonCompact(),
+                  ] else ...[
+                    SchoolProfileHeader(apiService: ApiService()),
+                    const SizedBox(width: 10),
+                    _buildBackButton(),
+                  ],
                 ],
               ),
-              const SizedBox(height: 5),
-              const Text(
-                "Manage school events, holidays, and important dates",
-                style: TextStyle(color: Color(0xFF666666)),
-              ),
             ],
-          ),
-          const Spacer(),
-          Row(
-            children: [
-              SchoolProfileHeader(apiService: ApiService()),
-              const SizedBox(width: 10),
-              _buildBackButton(),
-            ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -583,18 +644,23 @@ class _CalendarManagementPageState extends State<CalendarManagementPage> {
                 ),
               ),
             ),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisExtent: 280, 
-                crossAxisSpacing: 20,
-                mainAxisSpacing: 20,
-              ),
-              itemCount: events.length,
-              itemBuilder: (context, index) {
-                return _buildEventCard(events[index]);
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final crossAxisCount = constraints.maxWidth < 600 ? 1 : 2;
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    mainAxisExtent: 280,
+                    crossAxisSpacing: 20,
+                    mainAxisSpacing: 20,
+                  ),
+                  itemCount: events.length,
+                  itemBuilder: (context, index) {
+                    return _buildEventCard(events[index]);
+                  },
+                );
               },
             ),
           ],
@@ -615,18 +681,23 @@ class _CalendarManagementPageState extends State<CalendarManagementPage> {
                 ),
               ),
             ),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisExtent: 280, 
-                crossAxisSpacing: 20,
-                mainAxisSpacing: 20,
-              ),
-              itemCount: activities.length,
-              itemBuilder: (context, index) {
-                return _buildEventCard(activities[index]);
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final crossAxisCount = constraints.maxWidth < 600 ? 1 : 2;
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    mainAxisExtent: 280,
+                    crossAxisSpacing: 20,
+                    mainAxisSpacing: 20,
+                  ),
+                  itemCount: activities.length,
+                  itemBuilder: (context, index) {
+                    return _buildEventCard(activities[index]);
+                  },
+                );
               },
             ),
           ],
@@ -954,6 +1025,7 @@ class _EventFormDialogState extends State<_EventFormDialog> {
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: ListView(
             shrinkWrap: true,
             children: [

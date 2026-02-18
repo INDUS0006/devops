@@ -1,6 +1,25 @@
 from django.db import migrations, models
 
 
+def add_columns_if_missing(apps, schema_editor):
+    from django.db import connection
+    with connection.cursor() as cursor:
+        for table, col, col_def in [
+            ('teachers', 'marital_status', 'VARCHAR(20) NULL'),
+            ('gallery_images', 'photo_id', 'VARCHAR(100) NULL'),
+        ]:
+            cursor.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
+                [table, col],
+            )
+            if not cursor.fetchone():
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_def}")
+
+
+def noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,6 +29,9 @@ class Migration(migrations.Migration):
     operations = [
         migrations.SeparateDatabaseAndState(
             database_operations=[
+                migrations.RunPython(add_columns_if_missing, noop_reverse),
+            ],
+            state_operations=[
                 migrations.AddField(
                     model_name='teacher',
                     name='marital_status',
@@ -20,9 +42,6 @@ class Migration(migrations.Migration):
                     name='photo_id',
                     field=models.CharField(blank=True, help_text='Reference to Gallery Photo ID', max_length=100, null=True),
                 ),
-            ],
-            state_operations=[
-                # The state already believes these fields exist, so we do nothing here.
             ],
         ),
     ]

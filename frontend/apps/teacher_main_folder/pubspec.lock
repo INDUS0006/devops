@@ -716,7 +716,7 @@ packages:
   super_admin_app:
     dependency: transitive
     description:
-      path: "../super_admin"
+      path: "../super_admin-sairamcode-frontend"
       relative: true
     source: path
     version: "1.0.0+1"

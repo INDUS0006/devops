@@ -769,7 +769,7 @@ class _CampusLifeManagementPageState extends State<CampusLifeManagementPage> {
                               children: [
                                 const Expanded(
                                   child: Text(
-                                    'Campus Life Management',
+                                    'Campus Life',
                                     style: TextStyle(
                                       fontSize: 28,
                                       fontWeight: FontWeight.w600,
@@ -1004,6 +1004,7 @@ class _CampusLifeManagementPageState extends State<CampusLifeManagementPage> {
       ),
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1368,14 +1369,19 @@ class _StatsOverview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GridView.count(
-      shrinkWrap: true,
-      crossAxisCount: 4,
-      mainAxisSpacing: 20,
-      crossAxisSpacing: 20,
-      childAspectRatio: 1.35,
-      physics: const NeverScrollableScrollPhysics(),
-      children: [
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        // Small screens (Android/iOS): one record per row
+        final crossAxisCount = w < 600 ? 1 : w < 900 ? 2 : 4;
+        return GridView.count(
+          shrinkWrap: true,
+          crossAxisCount: crossAxisCount,
+          mainAxisSpacing: 20,
+          crossAxisSpacing: 20,
+          childAspectRatio: 1.35,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
         _StatCard(
           icon: '🏫',
           label: 'Total Features',
@@ -1400,7 +1406,9 @@ class _StatsOverview extends StatelessWidget {
           value: stats['satisfaction'].toString(),
           color: Colors.blue,
         ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
@@ -2098,6 +2106,7 @@ class _FeatureFormDialogState extends State<_FeatureFormDialog> {
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

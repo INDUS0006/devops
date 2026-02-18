@@ -28,10 +28,10 @@ class Migration(migrations.Migration):
         #     field=models.CharField(max_length=100, primary_key=True, serialize=False, help_text='Student ID (Primary Key)'),
         # ),
         # Add due_amount field to Fee
-        migrations.AddField(
-            model_name='fee',
-            name='due_amount',
-            field=models.DecimalField(decimal_places=2, default=0.0, help_text='Amount due (remaining to be paid)', max_digits=10),
-        ),
+        # migrations.AddField(
+        #     model_name='fee',
+        #     name='due_amount',
+        #     field=models.DecimalField(decimal_places=2, default=0.0, help_text='Amount due (remaining to be paid)', max_digits=10),
+        # ),
     ]
 

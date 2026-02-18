@@ -427,6 +427,7 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
 
     bool updateLoading = false;
     String? editSelectedClass = initialClass;
+    final editFormKey = GlobalKey<FormState>();
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -452,53 +453,70 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
             ],
           ),
           content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: titleController,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: InputDecoration(
-                    label: RichText(
-                      text: const TextSpan(
-                        text: 'Task Title',
-                        style: TextStyle(color: Colors.black54, fontSize: 16),
-                        children: [
-                          TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                        ],
+            child: Form(
+              key: editFormKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFormField(
+                    controller: titleController,
+                    textCapitalization: TextCapitalization.words,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
+                    decoration: InputDecoration(
+                      label: RichText(
+                        text: const TextSpan(
+                          text: 'Task Title',
+                          style: TextStyle(color: Colors.black54, fontSize: 16),
+                          children: [
+                            TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
                       ),
+                      hintText: 'Enter task title',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      prefixIcon: const Icon(Icons.title),
                     ),
-                    hintText: 'Enter task title',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    prefixIcon: const Icon(Icons.title),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'This field is required';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
                   ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: descriptionController,
-                  maxLines: 3,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: InputDecoration(
-                    label: RichText(
-                      text: const TextSpan(
-                        text: 'Description',
-                        style: TextStyle(color: Colors.black54, fontSize: 16),
-                        children: [
-                          TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                        ],
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: descriptionController,
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    inputFormatters: [CapitalizeFirstLetterFormatter()],
+                    decoration: InputDecoration(
+                      label: RichText(
+                        text: const TextSpan(
+                          text: 'Description',
+                          style: TextStyle(color: Colors.black54, fontSize: 16),
+                          children: [
+                            TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
                       ),
+                      hintText: 'Enter task description',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      prefixIcon: const Icon(Icons.description),
                     ),
-                    hintText: 'Enter task description',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                    prefixIcon: const Icon(Icons.description),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'This field is required';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
                   ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: subjectController,
-                  textCapitalization: TextCapitalization.none,
-                  inputFormatters: [CapitalizeWordsInputFormatter()],
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: subjectController,
+                    textCapitalization: TextCapitalization.none,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
                   decoration: InputDecoration(
                     label: RichText(
                       text: const TextSpan(
@@ -513,6 +531,12 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     prefixIcon: const Icon(Icons.book),
                   ),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return 'This field is required';
+                    final fc = validateFirstLetterCapital(v);
+                    if (fc != null) return fc;
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 16),
                 Row(
@@ -541,11 +565,12 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
                           setDialogState(() => editSelectedClass = v);
                           classController.text = v ?? '';
                         },
+                        validator: (v) => v == null ? 'This field is required' : null,
                       ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: TextField(
+                      child: TextFormField(
                         controller: sectionController,
                         textCapitalization: TextCapitalization.none,
                         inputFormatters: [FirstLetterUpperCaseFormatter()],
@@ -563,6 +588,7 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                           prefixIcon: const Icon(Icons.group),
                         ),
+                        validator: (v) => (v == null || v.trim().isEmpty) ? 'This field is required' : null,
                       ),
                     ),
                   ],
@@ -633,6 +659,7 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
                 ),
               ],
             ),
+            ),
           ),
           actions: [
             TextButton(
@@ -643,14 +670,10 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
               onPressed: updateLoading
                   ? null
                   : () async {
-                      if (titleController.text.isEmpty ||
-                          descriptionController.text.isEmpty ||
-                          subjectController.text.isEmpty ||
-                          classController.text.isEmpty ||
-                          sectionController.text.isEmpty ||
-                          submissionDateController.text.isEmpty) {
+                      if (!editFormKey.currentState!.validate()) return;
+                      if (submissionDateController.text.isEmpty) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Please fill all required fields')),
+                          const SnackBar(content: Text('Please select submission date')),
                         );
                         return;
                       }
@@ -786,6 +809,7 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
     bool createLoading = false;
     String createSelectedCategory = 'assignment';
     String createSelectedPriority = 'medium';
+    final createFormKey = GlobalKey<FormState>();
     showDialog(
       context: context,
       builder: (BuildContext context) {
@@ -812,121 +836,146 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
               ],
             ),
             content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: titleController,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: InputDecoration(
-                      label: RichText(
-                        text: const TextSpan(
-                          text: 'Task Title',
-                          style: TextStyle(color: Colors.black54, fontSize: 16),
-                          children: [
-                            TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                      ),
-                      hintText: 'Enter task title',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      prefixIcon: const Icon(Icons.title),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: descriptionController,
-                    maxLines: 3,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      label: RichText(
-                        text: const TextSpan(
-                          text: 'Description',
-                          style: TextStyle(color: Colors.black54, fontSize: 16),
-                          children: [
-                            TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                      ),
-                      hintText: 'Enter task description',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      prefixIcon: const Icon(Icons.description),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: subjectController,
-                    textCapitalization: TextCapitalization.none,
-                    inputFormatters: [CapitalizeWordsInputFormatter()],
-                    decoration: InputDecoration(
-                      label: RichText(
-                        text: const TextSpan(
-                          text: 'Subject',
-                          style: TextStyle(color: Colors.black54, fontSize: 16),
-                          children: [
-                            TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                          ],
-                        ),
-                      ),
-                      hintText: 'e.g., Telugu, Mathematics',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      prefixIcon: const Icon(Icons.book),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: _createTaskSelectedClass,
-                          decoration: InputDecoration(
-                            label: RichText(
-                              text: const TextSpan(
-                                text: 'Class',
-                                style: TextStyle(color: Colors.black54, fontSize: 16),
-                                children: [
-                                  TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                                ],
-                              ),
-                            ),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                            prefixIcon: const Icon(Icons.class_),
-                          ),
-                          hint: const Text('Select class'),
-                          items: _kTaskClassOptions
-                              .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                              .toList(),
-                          onChanged: (v) {
-                            setState(() => _createTaskSelectedClass = v);
-                            classController.text = v ?? '';
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: TextField(
-                          controller: sectionController,
-                          textCapitalization: TextCapitalization.none,
-                          inputFormatters: [FirstLetterUpperCaseFormatter()],
-                          decoration: InputDecoration(
-                            label: RichText(
-                              text: const TextSpan(
-                                text: 'Section',
-                                style: TextStyle(color: Colors.black54, fontSize: 16),
-                                children: [
-                                  TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                                ],
-                              ),
-                            ),
-                            hintText: 'e.g., A, B, C',
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                            prefixIcon: const Icon(Icons.group),
+              child: Form(
+                key: createFormKey,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFormField(
+                      controller: titleController,
+                      textCapitalization: TextCapitalization.words,
+                      inputFormatters: [CapitalizeWordsInputFormatter()],
+                      decoration: InputDecoration(
+                        label: RichText(
+                          text: const TextSpan(
+                            text: 'Task Title',
+                            style: TextStyle(color: Colors.black54, fontSize: 16),
+                            children: [
+                              TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                            ],
                           ),
                         ),
+                        hintText: 'Enter task title',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        prefixIcon: const Icon(Icons.title),
                       ),
-                    ],
-                  ),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'This field is required';
+                        final fc = validateFirstLetterCapital(v);
+                        if (fc != null) return fc;
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: descriptionController,
+                      maxLines: 3,
+                      textCapitalization: TextCapitalization.sentences,
+                      inputFormatters: [CapitalizeFirstLetterFormatter()],
+                      decoration: InputDecoration(
+                        label: RichText(
+                          text: const TextSpan(
+                            text: 'Description',
+                            style: TextStyle(color: Colors.black54, fontSize: 16),
+                            children: [
+                              TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                        ),
+                        hintText: 'Enter task description',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        prefixIcon: const Icon(Icons.description),
+                      ),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'This field is required';
+                        final fc = validateFirstLetterCapital(v);
+                        if (fc != null) return fc;
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: subjectController,
+                      textCapitalization: TextCapitalization.none,
+                      inputFormatters: [CapitalizeWordsInputFormatter()],
+                      decoration: InputDecoration(
+                        label: RichText(
+                          text: const TextSpan(
+                            text: 'Subject',
+                            style: TextStyle(color: Colors.black54, fontSize: 16),
+                            children: [
+                              TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                            ],
+                          ),
+                        ),
+                        hintText: 'e.g., Telugu, Mathematics',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        prefixIcon: const Icon(Icons.book),
+                      ),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'This field is required';
+                        final fc = validateFirstLetterCapital(v);
+                        if (fc != null) return fc;
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            value: _createTaskSelectedClass,
+                            decoration: InputDecoration(
+                              label: RichText(
+                                text: const TextSpan(
+                                  text: 'Class',
+                                  style: TextStyle(color: Colors.black54, fontSize: 16),
+                                  children: [
+                                    TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                                  ],
+                                ),
+                              ),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              prefixIcon: const Icon(Icons.class_),
+                            ),
+                            hint: const Text('Select class'),
+                            items: _kTaskClassOptions
+                                .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                                .toList(),
+                            onChanged: (v) {
+                              setState(() => _createTaskSelectedClass = v);
+                              classController.text = v ?? '';
+                            },
+                            validator: (v) => v == null ? 'This field is required' : null,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: TextFormField(
+                            controller: sectionController,
+                            textCapitalization: TextCapitalization.none,
+                            inputFormatters: [FirstLetterUpperCaseFormatter()],
+                            decoration: InputDecoration(
+                              label: RichText(
+                                text: const TextSpan(
+                                  text: 'Section',
+                                  style: TextStyle(color: Colors.black54, fontSize: 16),
+                                  children: [
+                                    TextSpan(text: ' *', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                                  ],
+                                ),
+                              ),
+                              hintText: 'e.g., A, B, C',
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                              prefixIcon: const Icon(Icons.group),
+                            ),
+                            validator: (v) => (v == null || v.trim().isEmpty) ? 'This field is required' : null,
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     value: createSelectedCategory,
@@ -996,6 +1045,7 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
                 ],
               ),
             ),
+            ),
             actions: [
               TextButton(
                 onPressed: createLoading ? null : () => Navigator.of(context).pop(),
@@ -1005,14 +1055,10 @@ class _TeacherTasksScreenState extends State<TeacherTasksScreen> {
                 onPressed: createLoading
                     ? null
                     : () async {
-                        if (titleController.text.isEmpty ||
-                            descriptionController.text.isEmpty ||
-                            subjectController.text.isEmpty ||
-                            classController.text.isEmpty ||
-                            sectionController.text.isEmpty ||
-                            submissionDateController.text.isEmpty) {
+                        if (!createFormKey.currentState!.validate()) return;
+                        if (submissionDateController.text.isEmpty) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Please fill all required fields')),
+                            const SnackBar(content: Text('Please select submission date')),
                           );
                           return;
                         }

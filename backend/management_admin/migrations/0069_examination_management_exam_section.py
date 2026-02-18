@@ -10,9 +10,9 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='examination_management',
-            name='Exam_Section',
-            field=models.CharField(blank=True, default='ALL', help_text='Section: A, B, C, D, or ALL', max_length=10),
-        ),
+        # migrations.AddField(
+        #     model_name='examination_management',
+        #     name='Exam_Section',
+        #     field=models.CharField(blank=True, default='ALL', help_text='Section: A, B, C, D, or ALL', max_length=10),
+        # ),
     ]

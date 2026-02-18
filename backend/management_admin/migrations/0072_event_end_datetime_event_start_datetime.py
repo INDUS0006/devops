@@ -3,6 +3,22 @@
 from django.db import migrations, models
 
 
+def add_event_datetime_columns_if_missing(apps, schema_editor):
+    from django.db import connection
+    with connection.cursor() as cursor:
+        for col in ['end_datetime', 'start_datetime']:
+            cursor.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_name = 'events' AND column_name = %s",
+                [col],
+            )
+            if not cursor.fetchone():
+                cursor.execute(f"ALTER TABLE events ADD COLUMN {col} TIMESTAMPTZ NULL")
+
+
+def noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,14 +26,21 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='event',
-            name='end_datetime',
-            field=models.DateTimeField(blank=True, help_text='Event end date and time', null=True),
-        ),
-        migrations.AddField(
-            model_name='event',
-            name='start_datetime',
-            field=models.DateTimeField(blank=True, help_text='Event start date and time', null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='event',
+                    name='end_datetime',
+                    field=models.DateTimeField(blank=True, help_text='Event end date and time', null=True),
+                ),
+                migrations.AddField(
+                    model_name='event',
+                    name='start_datetime',
+                    field=models.DateTimeField(blank=True, help_text='Event start date and time', null=True),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(add_event_datetime_columns_if_missing, noop_reverse),
+            ],
         ),
     ]

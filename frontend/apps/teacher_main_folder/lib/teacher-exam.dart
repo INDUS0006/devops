@@ -1593,6 +1593,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
         padding: const EdgeInsets.all(30.0),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

@@ -3,6 +3,25 @@
 from django.db import migrations, models
 
 
+def add_columns_if_missing(apps, schema_editor):
+    from django.db import connection
+    with connection.cursor() as cursor:
+        for table, col, col_def in [
+            ('bus_stop_students', 'student_grade', 'VARCHAR(50) NOT NULL DEFAULT \'\''),
+            ('teachers', 'class_teacher_grade', 'VARCHAR(10) NULL'),
+        ]:
+            cursor.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
+                [table, col],
+            )
+            if not cursor.fetchone():
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_def}")
+
+
+def noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,14 +29,21 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='busstopstudent',
-            name='student_grade',
-            field=models.CharField(blank=True, help_text='Student grade (cached from student table)', max_length=50),
-        ),
-        migrations.AddField(
-            model_name='teacher',
-            name='class_teacher_grade',
-            field=models.CharField(blank=True, help_text='Grade level for class teacher assignment (e.g., A, B, C, D)', max_length=10, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='busstopstudent',
+                    name='student_grade',
+                    field=models.CharField(blank=True, help_text='Student grade (cached from student table)', max_length=50),
+                ),
+                migrations.AddField(
+                    model_name='teacher',
+                    name='class_teacher_grade',
+                    field=models.CharField(blank=True, help_text='Grade level for class teacher assignment (e.g., A, B, C, D)', max_length=10, null=True),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(add_columns_if_missing, noop_reverse),
+            ],
         ),
     ]

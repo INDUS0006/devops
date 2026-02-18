@@ -284,7 +284,7 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
                         controller: _passwordController,
                         obscureText: !_isPasswordVisible,
                         decoration: InputDecoration(
-                          labelText: 'Password or temporary PIN',
+                          labelText: 'Password',
                           prefixIcon: const Icon(Icons.lock, color: Colors.indigo),
                           suffixIcon: IconButton(
                             icon: Icon(

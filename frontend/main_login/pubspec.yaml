@@ -49,7 +49,7 @@ dependencies:
   teacher_app:
     path: ../apps/teacher_main_folder
   super_admin_app:
-    path: ../apps/super_admin-sairamcode-frontend
+    path: ../apps/super_admin
   management_org:
     path: ../apps/management_org
   parent_app:

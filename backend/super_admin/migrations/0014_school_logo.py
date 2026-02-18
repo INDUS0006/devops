@@ -3,6 +3,21 @@
 from django.db import migrations, models
 
 
+def add_logo_if_missing(apps, schema_editor):
+    from django.db import connection
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_name = 'schools' AND column_name = 'logo'"
+        )
+        if cursor.fetchone():
+            return
+        cursor.execute("ALTER TABLE schools ADD COLUMN logo VARCHAR(100) NULL")
+
+
+def noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,9 +25,16 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='school',
-            name='logo',
-            field=models.FileField(blank=True, help_text='School logo image', null=True, upload_to='school_logos/'),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='school',
+                    name='logo',
+                    field=models.FileField(blank=True, help_text='School logo image', null=True, upload_to='school_logos/'),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(add_logo_if_missing, noop_reverse),
+            ],
         ),
     ]

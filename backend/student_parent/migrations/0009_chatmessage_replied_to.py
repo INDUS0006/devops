@@ -11,9 +11,14 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='chatmessage',
-            name='replied_to',
-            field=models.ForeignKey(blank=True, help_text='Message this is replying to (null if not a reply)', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='replies', to='student_parent.chatmessage'),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='chatmessage',
+                    name='replied_to',
+                    field=models.ForeignKey(blank=True, help_text='Message this is replying to (null if not a reply)', null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='replies', to='student_parent.chatmessage'),
+                ),
+            ],
+            database_operations=[],
         ),
     ]

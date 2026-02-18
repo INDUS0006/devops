@@ -10,14 +10,19 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='fee',
-            name='receipt_image',
-            field=models.ImageField(blank=True, null=True, upload_to='receipts/'),
-        ),
-        migrations.AddField(
-            model_name='fee',
-            name='receipt_link',
-            field=models.URLField(blank=True, max_length=500, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='fee',
+                    name='receipt_image',
+                    field=models.ImageField(blank=True, null=True, upload_to='receipts/'),
+                ),
+                migrations.AddField(
+                    model_name='fee',
+                    name='receipt_link',
+                    field=models.URLField(blank=True, max_length=500, null=True),
+                ),
+            ],
+            database_operations=[],
         ),
     ]

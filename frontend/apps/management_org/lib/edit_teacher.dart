@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import 'package:core/utils/validation_errors.dart';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
@@ -33,6 +34,7 @@ class EditTeacherPage extends StatefulWidget {
 
 class _EditTeacherPageState extends State<EditTeacherPage> {
   final _formKey = GlobalKey<FormState>();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   final _employeeNoController = TextEditingController();
   final _firstNameController = TextEditingController();
@@ -397,25 +399,22 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
 
   @override
   Widget build(BuildContext context) {
+    final showSidebar = MediaQuery.sizeOf(context).width >= 1100;
     final gradient = const LinearGradient(
       colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
     );
 
-    return Scaffold(
-      body: Row(
-        children: [
-          ManagementSidebar(gradient: gradient, activeRoute: '/teachers'),
-          Expanded(
-            child: Container(
-              color: const Color(0xFFF5F6FA),
-              child: SafeArea(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      _Header(gradient: gradient),
-                      _FormCard(
+    final mainContent = Container(
+      color: const Color(0xFFF5F6FA),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              if (!showSidebar) _buildMobileBar(context),
+              _Header(gradient: gradient),
+              _FormCard(
                         formKey: _formKey,
                         gradient: gradient,
                         employeeNoController: _employeeNoController,
@@ -483,6 +482,43 @@ class _EditTeacherPageState extends State<EditTeacherPage> {
                   ),
                 ),
               ),
+    );
+    return showSidebar
+        ? Scaffold(
+            body: Row(
+              children: [
+                ManagementSidebar(gradient: gradient, activeRoute: '/teachers'),
+                Expanded(child: mainContent),
+              ],
+            ),
+          )
+        : Scaffold(
+            key: _scaffoldKey,
+            drawer: Drawer(
+              child: SizedBox(
+                width: 280,
+                child: ManagementSidebar(gradient: gradient, activeRoute: '/teachers'),
+              ),
+            ),
+            body: SizedBox.expand(child: mainContent),
+          );
+  }
+
+  Widget _buildMobileBar(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.menu),
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            tooltip: 'Menu',
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Edit Teacher',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -652,6 +688,7 @@ class _FormCard extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 800),
       child: Form(
         key: formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -664,14 +701,6 @@ class _FormCard extends StatelessWidget {
                       fontSize: 28,
                       fontWeight: FontWeight.bold,
                       color: Colors.black87,
-                    ),
-                  ),
-                  SizedBox(height: 10),
-                  Text(
-                    'Update teacher details and save changes',
-                    style: TextStyle(
-                      color: Colors.grey,
-                      fontSize: 16,
                     ),
                   ),
                 ],
@@ -728,6 +757,7 @@ class _FormCard extends StatelessWidget {
                   child: TextFormField(
                     controller: firstNameController,
                     textCapitalization: TextCapitalization.words,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
                     decoration: InputDecoration(
                       labelText: 'First Name *',
                       hintText: 'Enter first name',
@@ -747,6 +777,7 @@ class _FormCard extends StatelessWidget {
                   child: TextFormField(
                     controller: lastNameController,
                     textCapitalization: TextCapitalization.words,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
                     decoration: InputDecoration(
                       labelText: 'Last Name *',
                       hintText: 'Enter last name',
@@ -848,7 +879,14 @@ class _FormCard extends StatelessWidget {
                       fillColor: Colors.white,
                       prefixIcon: const Icon(Icons.school),
                     ),
-                    validator: (value) => _validateRequiredMinLength(value, 2, 'Qualification'),
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
+                    validator: (value) {
+                      final err = _validateRequiredMinLength(value, 2, 'Qualification');
+                      if (err != null) return err;
+                      final fc = validateFirstLetterCapital(value);
+                      if (fc != null) return fc;
+                      return null;
+                    },
                   ),
                 ),
                 const SizedBox(width: 20),
@@ -920,10 +958,13 @@ class _FormCard extends StatelessWidget {
                 fillColor: Colors.white,
                 prefixIcon: const Icon(Icons.business),
               ),
+              inputFormatters: [CapitalizeWordsInputFormatter()],
               validator: (value) {
                 if (value == null || value.trim().isEmpty) {
                   return 'Please enter a department';
                 }
+                final fc = validateFirstLetterCapital(value);
+                if (fc != null) return fc;
                 return null;
               },
             ),
@@ -955,7 +996,6 @@ class _FormCard extends StatelessWidget {
                     controller: emailController,
                     decoration: InputDecoration(
                       labelText: 'Email Address',
-                      helperText: 'e.g., example@domain.com',
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -986,7 +1026,14 @@ class _FormCard extends StatelessWidget {
                 prefixIcon: const Icon(Icons.location_on),
               ),
               maxLines: 3,
-              validator: (value) => _validateRequiredMinLength(value, 10, 'Address'),
+              inputFormatters: [CapitalizeFirstLetterFormatter()],
+              validator: (value) {
+                final err = _validateRequiredMinLength(value, 10, 'Address');
+                if (err != null) return err;
+                final fc = validateFirstLetterCapital(value);
+                if (fc != null) return fc;
+                return null;
+              },
             ),
             const SizedBox(height: 20),
             // Blood Group *
@@ -1104,7 +1151,14 @@ class _FormCard extends StatelessWidget {
                 prefixIcon: const Icon(Icons.star),
               ),
               maxLines: 3,
-              validator: (value) => _validateMinLength(value, 5),
+              inputFormatters: [CapitalizeFirstLetterFormatter()],
+              validator: (value) {
+                final err = _validateMinLength(value, 5);
+                if (err != null) return err;
+                final fc = validateFirstLetterCapital(value);
+                if (fc != null) return fc;
+                return null;
+              },
             ),
             const SizedBox(height: 20),
             // Emergency Contact *
@@ -1428,6 +1482,8 @@ String? _validateRequiredName(String? value) {
   if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value.trim())) {
     return 'Name must contain only alphabets and spaces';
   }
+  final fc = validateFirstLetterCapital(value);
+  if (fc != null) return fc;
   return null;
 }
 
@@ -1437,7 +1493,7 @@ String? _validatePhone(String? value) {
   }
   final phone = value.replaceAll(RegExp(r'[\s\-+]'), '').replaceAll('91', '');
   if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
-    return 'Phone number must be 10 digits';
+    return 'Phone number must be exactly 10 digits.';
   }
   if (!RegExp(r'^[6-9]').hasMatch(phone)) {
     return 'Phone number must start with 6, 7, 8, or 9';
@@ -1451,7 +1507,7 @@ String? _validateOptionalPhone(String? value) {
   }
   final phone = value.replaceAll(RegExp(r'[\s\-+]'), '').replaceAll('91', '');
   if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
-    return 'Phone number must be 10 digits';
+    return 'Phone number must be exactly 10 digits.';
   }
   if (!RegExp(r'^[6-9]').hasMatch(phone)) {
     return 'Phone number must start with 6, 7, 8, or 9';

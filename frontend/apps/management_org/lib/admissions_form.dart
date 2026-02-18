@@ -211,9 +211,15 @@ class _AdmissionFormState extends State<AdmissionForm> {
       ),
       child: Form(
         key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isNarrow = constraints.maxWidth < 600;
+            const rowGap = 12.0;
+            return SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
             if (widget.formErrorSummary != null && widget.formErrorSummary!.isNotEmpty) ...[
               Container(
                 width: double.infinity,
@@ -287,161 +293,307 @@ class _AdmissionFormState extends State<AdmissionForm> {
             const SizedBox(height: 24),
             
             // Fields - Reused structure from original file
-             Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _studentIdController,
+            if (isNarrow) ...[
+              TextFormField(
+                controller: _studentIdController,
+                decoration: InputDecoration(
+                  labelText: 'Student ID *',
+                  hintText: 'e.g., STUD-123456',
+                  errorText: widget.fieldErrors?['student_id'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                textCapitalization: TextCapitalization.characters,
+                inputFormatters: [UpperCaseTextFormatter()],
+                validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
+              ),
+              const SizedBox(height: rowGap),
+              TextFormField(
+                controller: _admissionNoController,
+                decoration: InputDecoration(
+                  labelText: 'Admission Number *',
+                  hintText: 'e.g., ADM-2026-001',
+                  errorText: widget.fieldErrors?['admission_number'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                textCapitalization: TextCapitalization.characters,
+                inputFormatters: [UpperCaseTextFormatter()],
+                validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
+              ),
+            ] else
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _studentIdController,
+                      decoration: InputDecoration(
+                        labelText: 'Student ID *',
+                        hintText: 'e.g., STUD-123456',
+                        errorText: widget.fieldErrors?['student_id'],
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        filled: true,
+                        fillColor: Colors.grey[50],
+                      ),
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [UpperCaseTextFormatter()],
+                      validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _admissionNoController,
+                      decoration: InputDecoration(
+                        labelText: 'Admission Number *',
+                        hintText: 'e.g., ADM-2026-001',
+                        errorText: widget.fieldErrors?['admission_number'],
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        filled: true,
+                        fillColor: Colors.grey[50],
+                      ),
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [UpperCaseTextFormatter()],
+                      validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 15),
+            if (isNarrow) ...[
+              TextFormField(
+                controller: _firstNameController,
+                textCapitalization: TextCapitalization.words,
+                inputFormatters: [CapitalizeWordsInputFormatter()],
+                decoration: InputDecoration(
+                  labelText: 'First Name *',
+                  errorText: widget.fieldErrors?['student_name'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                validator: (v) {
+                  if (v?.isEmpty ?? true) return 'Required';
+                  if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
+                  final fc = validateFirstLetterCapital(v);
+                  if (fc != null) return fc;
+                  return null;
+                },
+              ),
+              const SizedBox(height: rowGap),
+              TextFormField(
+                controller: _lastNameController,
+                textCapitalization: TextCapitalization.words,
+                inputFormatters: [CapitalizeWordsInputFormatter()],
+                decoration: InputDecoration(
+                  labelText: 'Last Name *',
+                  errorText: widget.fieldErrors?['student_name'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                validator: (v) {
+                  if (v?.isEmpty ?? true) return 'Required';
+                  if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
+                  final fc = validateFirstLetterCapital(v);
+                  if (fc != null) return fc;
+                  return null;
+                },
+              ),
+            ] else
+              Row(
+                children: [
+                  Expanded(child: TextFormField(
+                    controller: _firstNameController,
+                    textCapitalization: TextCapitalization.words,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
                     decoration: InputDecoration(
-                      labelText: 'Student ID *',
-                      hintText: 'e.g., STUD-123456',
-                      errorText: widget.fieldErrors?['student_id'],
+                      labelText: 'First Name *',
+                      errorText: widget.fieldErrors?['student_name'],
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       filled: true,
                       fillColor: Colors.grey[50],
                     ),
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      UpperCaseTextFormatter(),
-                    ],
-                    validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: TextFormField(
-                    controller: _admissionNoController,
+                    validator: (v) {
+                      if (v?.isEmpty ?? true) return 'Required';
+                      if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
+                  )),
+                  const SizedBox(width: 15),
+                  Expanded(child: TextFormField(
+                    controller: _lastNameController,
+                    textCapitalization: TextCapitalization.words,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
                     decoration: InputDecoration(
-                      labelText: 'Admission Number *',
-                      hintText: 'e.g., ADM-2026-001',
-                      errorText: widget.fieldErrors?['admission_number'],
+                      labelText: 'Last Name *',
+                      errorText: widget.fieldErrors?['student_name'],
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                       filled: true,
                       fillColor: Colors.grey[50],
                     ),
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      UpperCaseTextFormatter(),
-                    ],
-                    validator: (v) => (v?.isEmpty ?? true) ? 'Required' : null,
-                  ),
+                    validator: (v) {
+                      if (v?.isEmpty ?? true) return 'Required';
+                      if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
+                  )),
+                ],
+              ),
+            const SizedBox(height: 15),
+            if (isNarrow) ...[
+              TextFormField(
+                controller: _fatherNameController,
+                textCapitalization: TextCapitalization.words,
+                inputFormatters: [CapitalizeWordsInputFormatter()],
+                decoration: InputDecoration(
+                  labelText: 'Father Name *',
+                  errorText: widget.fieldErrors?['father_name'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
                 ),
-              ],
-            ),
+                validator: (v) {
+                  if (v?.isEmpty ?? true) return 'Required';
+                  if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
+                  return null;
+                },
+              ),
+              const SizedBox(height: rowGap),
+              TextFormField(
+                controller: _motherNameController,
+                textCapitalization: TextCapitalization.words,
+                inputFormatters: [CapitalizeWordsInputFormatter()],
+                decoration: InputDecoration(
+                  labelText: 'Mother Name *',
+                  errorText: widget.fieldErrors?['mother_name'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                validator: (v) {
+                  if (v?.isEmpty ?? true) return 'Required';
+                  if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
+                  final fc = validateFirstLetterCapital(v);
+                  if (fc != null) return fc;
+                  return null;
+                },
+              ),
+            ] else
+              Row(
+                children: [
+                  Expanded(child: TextFormField(
+                    controller: _fatherNameController,
+                    textCapitalization: TextCapitalization.words,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
+                    decoration: InputDecoration(
+                      labelText: 'Father Name *',
+                      errorText: widget.fieldErrors?['father_name'],
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      filled: true,
+                      fillColor: Colors.grey[50],
+                    ),
+                    validator: (v) {
+                      if (v?.isEmpty ?? true) return 'Required';
+                      if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
+                  )),
+                  const SizedBox(width: 15),
+                  Expanded(child: TextFormField(
+                    controller: _motherNameController,
+                    textCapitalization: TextCapitalization.words,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
+                    decoration: InputDecoration(
+                      labelText: 'Mother Name *',
+                      errorText: widget.fieldErrors?['mother_name'],
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      filled: true,
+                      fillColor: Colors.grey[50],
+                    ),
+                    validator: (v) {
+                      if (v?.isEmpty ?? true) return 'Required';
+                      if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
+                  )),
+                ],
+              ),
             const SizedBox(height: 15),
-            Row(
-              children: [
-                Expanded(child: TextFormField(
-                  controller: _firstNameController,
-                  textCapitalization: TextCapitalization.words,
-                  inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(
-                    labelText: 'First Name *',
-                    errorText: widget.fieldErrors?['student_name'],
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: Colors.grey[50],
-                  ),
-                  validator: (v) {
-                    if (v?.isEmpty ?? true) return 'Required';
-                    if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
-                    return null;
-                  },
-                )),
-                const SizedBox(width: 15),
-                Expanded(child: TextFormField(
-                  controller: _lastNameController,
-                  textCapitalization: TextCapitalization.words,
-                  inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(
-                    labelText: 'Last Name *',
-                    errorText: widget.fieldErrors?['student_name'],
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: Colors.grey[50],
-                  ),
-                  validator: (v) {
-                    if (v?.isEmpty ?? true) return 'Required';
-                    if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
-                    return null;
-                  },
-                )),
-              ],
-            ),
-            const SizedBox(height: 15),
-             Row(
-              children: [
-                Expanded(child: TextFormField(
-                  controller: _fatherNameController,
-                  textCapitalization: TextCapitalization.words,
-                  inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(
-                    labelText: 'Father Name *',
-                    errorText: widget.fieldErrors?['father_name'],
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: Colors.grey[50],
-                  ),
-                  validator: (v) {
-                    if (v?.isEmpty ?? true) return 'Required';
-                    if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
-                    return null;
-                  },
-                )),
-                const SizedBox(width: 15),
-                Expanded(child: TextFormField(
-                  controller: _motherNameController,
-                  textCapitalization: TextCapitalization.words,
-                  inputFormatters: [CapitalizeWordsInputFormatter()],
-                  decoration: InputDecoration(
-                    labelText: 'Mother Name *',
-                    errorText: widget.fieldErrors?['mother_name'],
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: Colors.grey[50],
-                  ),
-                  validator: (v) {
-                    if (v?.isEmpty ?? true) return 'Required';
-                    if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(v!)) return 'Alphabets only';
-                    return null;
-                  },
-                )),
-              ],
-            ),
-            const SizedBox(height: 15),
-             Row(
-              children: [
-                Expanded(child: TextFormField(
-                  controller: _fatherPhoneController,
-                  decoration: InputDecoration(
-                    labelText: 'Father Phone *',
-                    prefixText: '+91 ',
-                    errorText: widget.fieldErrors?['father_phone'],
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: Colors.grey[50],
-                  ),
-                  keyboardType: TextInputType.phone,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-                  validator: (v) => (v?.length != 10) ? '10 digits required' : null,
-                )),
-                const SizedBox(width: 15),
-                Expanded(child: TextFormField(
-                  controller: _motherPhoneController,
-                  decoration: InputDecoration(
-                    labelText: 'Mother Phone *',
-                    prefixText: '+91 ',
-                    errorText: widget.fieldErrors?['mother_phone'],
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    filled: true,
-                    fillColor: Colors.grey[50],
-                  ),
-                  keyboardType: TextInputType.phone,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-                  validator: (v) => (v?.length != 10) ? '10 digits required' : null,
-                )),
-              ],
-            ),
+            if (isNarrow) ...[
+              TextFormField(
+                controller: _fatherPhoneController,
+                decoration: InputDecoration(
+                  labelText: 'Father Phone *',
+                  prefixText: '+91 ',
+                  errorText: widget.fieldErrors?['father_phone'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                keyboardType: TextInputType.phone,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                validator: (v) => (v == null || v.isEmpty) ? 'This field is required' : (v.length != 10 ? 'Phone number must be exactly 10 digits.' : null),
+              ),
+              const SizedBox(height: rowGap),
+              TextFormField(
+                controller: _motherPhoneController,
+                decoration: InputDecoration(
+                  labelText: 'Mother Phone *',
+                  prefixText: '+91 ',
+                  errorText: widget.fieldErrors?['mother_phone'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                keyboardType: TextInputType.phone,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                validator: (v) => (v == null || v.isEmpty) ? 'This field is required' : (v.length != 10 ? 'Phone number must be exactly 10 digits.' : null),
+              ),
+            ] else
+              Row(
+                children: [
+                  Expanded(child: TextFormField(
+                    controller: _fatherPhoneController,
+                    decoration: InputDecoration(
+                      labelText: 'Father Phone *',
+                      prefixText: '+91 ',
+                      errorText: widget.fieldErrors?['father_phone'],
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      filled: true,
+                      fillColor: Colors.grey[50],
+                    ),
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                    validator: (v) => (v == null || v.isEmpty) ? 'This field is required' : (v.length != 10 ? 'Phone number must be exactly 10 digits.' : null),
+                  )),
+                  const SizedBox(width: 15),
+                  Expanded(child: TextFormField(
+                    controller: _motherPhoneController,
+                    decoration: InputDecoration(
+                      labelText: 'Mother Phone *',
+                      prefixText: '+91 ',
+                      errorText: widget.fieldErrors?['mother_phone'],
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                      filled: true,
+                      fillColor: Colors.grey[50],
+                    ),
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
+                    validator: (v) => (v == null || v.isEmpty) ? 'This field is required' : (v.length != 10 ? 'Phone number must be exactly 10 digits.' : null),
+                  )),
+                ],
+              ),
             const SizedBox(height: 15),
              TextFormField(
                   controller: _guardianNameController,
@@ -454,90 +606,146 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     fillColor: Colors.grey[50],
                   ),
             ),
-             const SizedBox(height: 15),
-            Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _pickDate(true),
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: 'Date of Birth *',
-                        errorText: widget.fieldErrors?['date_of_birth'],
-                        suffixIcon: const Icon(Icons.calendar_today),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                        filled: true, fillColor: Colors.grey[50],
-                      ),
-                      child: Text(
-                        _selectedDob != null ? DateFormat('yyyy-MM-dd').format(_selectedDob!) : 'yyyy-mm-dd',
-                         style: TextStyle(color: _selectedDob != null ? Colors.black : Colors.grey),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    decoration: InputDecoration(
-                      labelText: 'Gender *',
-                      errorText: widget.fieldErrors?['gender'],
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    value: _selectedGender,
-                    items: ['Male', 'Female', 'Other'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
-                    onChanged: (v) => setState(() => _selectedGender = v),
-                    validator: (v) => v == null ? 'Required' : null,
-                  ),
-                ),
-              ],
-            ),
             const SizedBox(height: 15),
-             Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    decoration: InputDecoration(
-                      labelText: 'Applying for Class *',
-                      errorText: widget.fieldErrors?['applying_class'],
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    value: _selectedClass,
-                    items: ['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'].map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                    onChanged: (v) => setState(() => _selectedClass = v),
-                    validator: (v) => v == null ? 'Required' : null,
+            if (isNarrow) ...[
+              InkWell(
+                onTap: () => _pickDate(true),
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    labelText: 'Date of Birth *',
+                    errorText: widget.fieldErrors?['date_of_birth'],
+                    suffixIcon: const Icon(Icons.calendar_today),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                    filled: true,
+                    fillColor: Colors.grey[50],
+                  ),
+                  child: Text(
+                    _selectedDob != null ? DateFormat('yyyy-MM-dd').format(_selectedDob!) : 'yyyy-mm-dd',
+                    style: TextStyle(color: _selectedDob != null ? Colors.black : Colors.grey),
                   ),
                 ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: TextFormField(
-                    initialValue: _selectedSection, // Note: For section we used controller in original or state? Original used _selectedSection for Dropdown/Text? 
-                    // Original code: TextFormField(initialValue: _selectedSection, onChanged: (v) => setState(() => _selectedSection = v))
-                    // Wait, TextFormField doesn't update initialValue dynamically if parent rebuilds unless key changes. 
-                    // But here we are inside State, so we can use a controller OR use onChanged with initialValue correctly.
-                    // For safety, let's use a Controller because we might want to clear it programmatically.
-                    // Actually, I didn't create a controller for section above, I see `_selectedSection` string.
-                    // Let's stick to the pattern:
-                    decoration: InputDecoration(
-                      labelText: 'Section *',
-                      errorText: widget.fieldErrors?['section'],
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      filled: true,
-                      fillColor: Colors.grey[50],
-                    ),
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      UpperCaseTextFormatter(),
-                    ],
-                    onChanged: (v) => _selectedSection = v.trim().toUpperCase(),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
-                  ),
+              ),
+              const SizedBox(height: rowGap),
+              DropdownButtonFormField<String>(
+                decoration: InputDecoration(
+                  labelText: 'Gender *',
+                  errorText: widget.fieldErrors?['gender'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
                 ),
-              ],
-            ),
+                value: _selectedGender,
+                items: ['Male', 'Female', 'Other'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                onChanged: (v) => setState(() => _selectedGender = v),
+                validator: (v) => v == null ? 'Required' : null,
+              ),
+            ] else
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => _pickDate(true),
+                      child: InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: 'Date of Birth *',
+                          errorText: widget.fieldErrors?['date_of_birth'],
+                          suffixIcon: const Icon(Icons.calendar_today),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                          filled: true,
+                          fillColor: Colors.grey[50],
+                        ),
+                        child: Text(
+                          _selectedDob != null ? DateFormat('yyyy-MM-dd').format(_selectedDob!) : 'yyyy-mm-dd',
+                          style: TextStyle(color: _selectedDob != null ? Colors.black : Colors.grey),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      decoration: InputDecoration(
+                        labelText: 'Gender *',
+                        errorText: widget.fieldErrors?['gender'],
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        filled: true,
+                        fillColor: Colors.grey[50],
+                      ),
+                      value: _selectedGender,
+                      items: ['Male', 'Female', 'Other'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                      onChanged: (v) => setState(() => _selectedGender = v),
+                      validator: (v) => v == null ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 15),
+            if (isNarrow) ...[
+              DropdownButtonFormField<String>(
+                decoration: InputDecoration(
+                  labelText: 'Applying for Class *',
+                  errorText: widget.fieldErrors?['applying_class'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                value: _selectedClass,
+                items: ['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'].map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                onChanged: (v) => setState(() => _selectedClass = v),
+                validator: (v) => v == null ? 'Required' : null,
+              ),
+              const SizedBox(height: rowGap),
+              TextFormField(
+                initialValue: _selectedSection,
+                decoration: InputDecoration(
+                  labelText: 'Section *',
+                  errorText: widget.fieldErrors?['section'],
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  filled: true,
+                  fillColor: Colors.grey[50],
+                ),
+                textCapitalization: TextCapitalization.characters,
+                inputFormatters: [UpperCaseTextFormatter()],
+                onChanged: (v) => _selectedSection = v.trim().toUpperCase(),
+                validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+              ),
+            ] else
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      decoration: InputDecoration(
+                        labelText: 'Applying for Class *',
+                        errorText: widget.fieldErrors?['applying_class'],
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        filled: true,
+                        fillColor: Colors.grey[50],
+                      ),
+                      value: _selectedClass,
+                      items: ['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'].map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                      onChanged: (v) => setState(() => _selectedClass = v),
+                      validator: (v) => v == null ? 'Required' : null,
+                    ),
+                  ),
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: TextFormField(
+                      initialValue: _selectedSection,
+                      decoration: InputDecoration(
+                        labelText: 'Section *',
+                        errorText: widget.fieldErrors?['section'],
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        filled: true,
+                        fillColor: Colors.grey[50],
+                      ),
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [UpperCaseTextFormatter()],
+                      onChanged: (v) => _selectedSection = v.trim().toUpperCase(),
+                      validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
             const SizedBox(height: 15),
              TextFormField(
                   controller: _emailController,
@@ -577,7 +785,14 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     filled: true,
                     fillColor: Colors.grey[50],
                   ),
-                  validator: (v) => (v?.length ?? 0) < 10 ? 'Min 10 chars' : null,
+                  validator: (v) {
+                    if ((v?.length ?? 0) < 10) return 'Min 10 chars';
+                    if (v != null && v.isNotEmpty) {
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                    }
+                    return null;
+                  },
               ),
               const SizedBox(height: 15),
                TextFormField(
@@ -592,7 +807,7 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   ),
                    keyboardType: TextInputType.phone,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
-                  validator: (v) => (v?.length != 10) ? '10 digits required' : null,
+                  validator: (v) => (v == null || v.isEmpty) ? 'This field is required' : (v.length != 10 ? 'Phone number must be exactly 10 digits.' : null),
               ),
                const SizedBox(height: 15),
                TextFormField(
@@ -607,6 +822,12 @@ class _AdmissionFormState extends State<AdmissionForm> {
                   ),
                   maxLines: 3,
                   inputFormatters: [CapitalizeFirstLetterFormatter()],
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return null;
+                    final fc = validateFirstLetterCapital(v);
+                    if (fc != null) return fc;
+                    return null;
+                  },
               ),
               const SizedBox(height: 15),
                DropdownButtonFormField<String>(
@@ -633,6 +854,12 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     filled: true,
                     fillColor: Colors.grey[50],
                   ),
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return null;
+                    final fc = validateFirstLetterCapital(v);
+                    if (fc != null) return fc;
+                    return null;
+                  },
               ),
                const SizedBox(height: 15),
                TextFormField(
@@ -647,6 +874,12 @@ class _AdmissionFormState extends State<AdmissionForm> {
                     filled: true,
                     fillColor: Colors.grey[50],
                   ),
+                  validator: (v) {
+                    if (v == null || v.isEmpty) return null;
+                    final fc = validateFirstLetterCapital(v);
+                    if (fc != null) return fc;
+                    return null;
+                  },
               ),
                const SizedBox(height: 20),
               
@@ -683,7 +916,10 @@ class _AdmissionFormState extends State<AdmissionForm> {
                 ),
               ),
 
-          ],
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

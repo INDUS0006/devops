@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'dart:ui';
 import 'package:core/api/api_service.dart';
+import 'package:main_login/main.dart' as main_login;
 import 'dashboard.dart';
 import 'widgets/school_profile_header.dart';
 import 'widgets/management_sidebar.dart';
@@ -48,12 +49,16 @@ class _NotificationsManagementPageState
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => DashboardPage()),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => DashboardPage()),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -80,6 +85,55 @@ class _NotificationsManagementPageState
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
       ),
     );
   }
@@ -143,24 +197,39 @@ class _NotificationsManagementPageState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           GlassContainer(
-                            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 30),
+                            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
                             margin: const EdgeInsets.only(bottom: 30),
-                            child: Row(
-                              children: [
-                                const Expanded(
-                                  child: Text(
-                                    'Notifications Management',
-                                    style: TextStyle(
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF333333),
+                            child: Builder(
+                              builder: (context) {
+                                final narrow = MediaQuery.sizeOf(context).width < 500;
+                                return Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Notifications',
+                                        style: TextStyle(
+                                          fontSize: narrow ? 20 : 28,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF333333),
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                _buildUserInfo(),
-                                const SizedBox(width: 20),
-                                _buildBackButton(),
-                              ],
+                                    if (narrow) ...[
+                                      SchoolProfileHeader(apiService: ApiService(), compact: true),
+                                      const SizedBox(width: 8),
+                                      _buildBackButtonCompact(),
+                                      const SizedBox(width: 8),
+                                      _buildLogoutButtonCompact(),
+                                    ] else ...[
+                                      _buildUserInfo(),
+                                      const SizedBox(width: 20),
+                                      _buildBackButton(),
+                                    ],
+                                  ],
+                                );
+                              },
                             ),
                           ),
                           const SizedBox(height: 24),
@@ -514,6 +583,7 @@ class _SendPushDialogContentState extends State<_SendPushDialogContent> {
           ),
           child: Form(
             key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

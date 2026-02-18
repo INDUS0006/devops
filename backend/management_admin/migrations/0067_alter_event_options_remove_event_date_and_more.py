@@ -23,14 +23,14 @@ class Migration(migrations.Migration):
         #     model_name='event',
         #     name='time',
         # ),
-        migrations.AddField(
-            model_name='event',
-            name='end_datetime',
-            field=models.DateTimeField(blank=True, help_text='Event end date and time', null=True),
-        ),
-        migrations.AddField(
-            model_name='event',
-            name='start_datetime',
-            field=models.DateTimeField(blank=True, help_text='Event start date and time', null=True),
-        ),
+        # migrations.AddField(
+        #     model_name='event',
+        #     name='end_datetime',
+        #     field=models.DateTimeField(blank=True, help_text='Event end date and time', null=True),
+        # ),
+        # migrations.AddField(
+        #     model_name='event',
+        #     name='start_datetime',
+        #     field=models.DateTimeField(blank=True, help_text='Event start date and time', null=True),
+        # ),
     ]

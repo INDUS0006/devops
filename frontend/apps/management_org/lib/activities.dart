@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:main_login/main.dart' as main_login;
 import 'main.dart' as app;
 import 'dashboard.dart';
 import 'fees.dart';
@@ -526,7 +527,7 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
                           const Text('🎯', style: TextStyle(fontSize: 32)),
                           const SizedBox(width: 15),
                           Text(
-                            'Activities Management',
+                            'Activities',
                             style: TextStyle(
                               fontSize: isMobile ? 22 : 28,
                               fontWeight: FontWeight.w700,
@@ -535,11 +536,6 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Manage school activities, clubs, sports, and extracurricular programs',
-                        style: TextStyle(color: Color(0xFF666666), fontSize: 16),
-                      ),
                     ],
                   ),
                 ),
@@ -547,6 +543,10 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
                   _buildUserInfo(),
                   const SizedBox(width: 20),
                   _buildBackButton(),
+                ] else ...[
+                  _buildBackButtonCompact(),
+                  const SizedBox(width: 8),
+                  _buildLogoutButtonCompact(),
                 ],
               ],
             ),
@@ -577,25 +577,25 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
                 children: [
                   _StatCard(
                     label: 'Total Activities',
-                    value: '',
+                    value: '$_totalActivities',
                     icon: '🎯',
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Active Activities',
-                    value: '',
+                    value: '$_activeActivities',
                     icon: '🏃',
                     color: const Color(0xFF40C057),
                   ),
                   _StatCard(
                     label: 'Total Participants',
-                    value: '',
+                    value: '$_totalParticipants',
                     icon: '👥',
                     color: const Color(0xFF42A5F5),
                   ),
                   _StatCard(
                     label: 'Activity Categories',
-                    value: '',
+                    value: '$_activityCategories',
                     icon: '🏆',
                     color: const Color(0xFFFFD700),
                   ),
@@ -742,18 +742,20 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () {
-  Navigator.pushReplacement(
-    context,
-    MaterialPageRoute(
-      builder: (_) => ApiService().userRole == 'financial'
-          ? FeesManagementPage()
-          : DashboardPage(),
-    ),
-  );
-},
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -780,6 +782,55 @@ class _ActivitiesManagementPageState extends State<ActivitiesManagementPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
       ),
     );
   }
@@ -1060,25 +1111,37 @@ class _StatCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       elevation: 5,
       shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(12.0),
+        padding: const EdgeInsets.all(10.0),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(icon, style: TextStyle(fontSize: 40, color: color)),
-              const SizedBox(height: 10),
+              Text(icon, style: TextStyle(fontSize: 32, color: color)),
+              if (value.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
               Text(
                 label.toUpperCase(),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: Color(0xFF666666),
-                  fontSize: 12,
-                  letterSpacing: 1,
+                  fontSize: 11,
+                  letterSpacing: 0.8,
                   fontWeight: FontWeight.w600,
                 ),
               ),

@@ -478,6 +478,7 @@ class _AddStopDialogState extends State<_AddStopDialog> {
       title: Text(widget.initialStop == null ? 'Add Stop' : 'Edit Stop'),
       content: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

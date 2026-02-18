@@ -3,6 +3,17 @@
 from django.db import migrations, models
 
 
+def remove_columns_if_exist(apps, schema_editor):
+    from django.db import connection
+    with connection.cursor() as cursor:
+        cursor.execute("ALTER TABLE bus_stop_students DROP COLUMN IF EXISTS student_grade")
+        cursor.execute("ALTER TABLE teachers DROP COLUMN IF EXISTS class_teacher_grade")
+
+
+def noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,18 +21,24 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # Remove the old 'grade' columns since 'section' columns already exist
-        migrations.RemoveField(
-            model_name='busstopstudent',
-            name='student_grade',
-        ),
-        migrations.RemoveField(
-            model_name='teacher',
-            name='class_teacher_grade',
-        ),
-        migrations.AlterField(
-            model_name='teacher',
-            name='class_teacher_class',
-            field=models.CharField(blank=True, help_text='Class name for class teacher assignment (e.g., Nursery, 10, 12)', max_length=50, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.RemoveField(
+                    model_name='busstopstudent',
+                    name='student_grade',
+                ),
+                migrations.RemoveField(
+                    model_name='teacher',
+                    name='class_teacher_grade',
+                ),
+                migrations.AlterField(
+                    model_name='teacher',
+                    name='class_teacher_class',
+                    field=models.CharField(blank=True, help_text='Class name for class teacher assignment (e.g., Nursery, 10, 12)', max_length=50, null=True),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(remove_columns_if_exist, noop_reverse),
+            ],
         ),
     ]

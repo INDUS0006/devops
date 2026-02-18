@@ -84,16 +84,20 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ApiService().userRole == 'financial'
-              ? FeesManagementPage()
-              : DashboardPage(),
-        ),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -124,7 +128,54 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
     );
   }
 
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
 
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -852,35 +903,43 @@ class _PhotoGalleryPageState extends State<PhotoGalleryPage> {
                           GlassContainer(
                             padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 30),
                             margin: const EdgeInsets.only(bottom: 30),
-                            child: Row(
-                              children: [
-                                const Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Photo Gallery',
-                                        style: TextStyle(
-                                          fontSize: 28,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF333333),
-                                        ),
+                            child: Builder(
+                              builder: (context) {
+                                final narrow = MediaQuery.sizeOf(context).width < 500;
+                                return Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Photo Gallery',
+                                            style: TextStyle(
+                                              fontSize: narrow ? 20 : 28,
+                                              fontWeight: FontWeight.w600,
+                                              color: const Color(0xFF333333),
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                            maxLines: 1,
+                                          ),
+                                        ],
                                       ),
-                                      SizedBox(height: 4),
-                                      Text(
-                                        'Manage school photo entries and gallery collections',
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          color: Color(0xFF666666),
-                                        ),
-                                      ),
+                                    ),
+                                    if (narrow) ...[
+                                      SchoolProfileHeader(apiService: ApiService(), compact: true),
+                                      const SizedBox(width: 8),
+                                      _buildBackButtonCompact(),
+                                      const SizedBox(width: 8),
+                                      _buildLogoutButtonCompact(),
+                                    ] else ...[
+                                      _buildUserInfo(),
+                                      const SizedBox(width: 20),
+                                      _buildBackButton(),
                                     ],
-                                  ),
-                                ),
-                                _buildUserInfo(),
-                                const SizedBox(width: 20),
-                                _buildBackButton(),
-                              ],
+                                  ],
+                                );
+                              },
                             ),
                           ),
                           _StatsOverview(stats: stats),
@@ -1019,25 +1078,25 @@ class _StatsOverview extends StatelessWidget {
             _StatCard(
               icon: '🖼️',
               label: 'Total Albums',
-              value: '',
+              value: '${stats['total'] ?? 0}',
               color: const Color(0xFF667EEA),
             ),
             _StatCard(
               icon: '📅',
               label: 'This Month',
-              value: '',
+              value: '${stats['month'] ?? 0}',
               color: Colors.green,
             ),
             _StatCard(
               icon: '🎭',
               label: 'Events',
-              value: '',
+              value: '${stats['events'] ?? 0}',
               color: Colors.orange,
             ),
             _StatCard(
               icon: '⚽',
               label: 'Activities',
-              value: '',
+              value: '${stats['activities'] ?? 0}',
               color: Colors.blue,
             ),
           ],
@@ -1065,19 +1124,31 @@ class _StatCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       elevation: 5,
       shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(12.0),
+        padding: const EdgeInsets.all(10.0),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(icon, style: TextStyle(fontSize: 40, color: color)),
-              const SizedBox(height: 8),
+              Text(icon, style: TextStyle(fontSize: 32, color: color)),
+              if (value.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
               Text(
                 label.toUpperCase(),
                 textAlign: TextAlign.center,
@@ -1085,8 +1156,8 @@ class _StatCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Color(0xFF666666),
-                  fontSize: 12,
-                  letterSpacing: 1,
+                  fontSize: 11,
+                  letterSpacing: 0.8,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1151,6 +1222,7 @@ class _AddPhotoSection extends StatelessWidget {
       ),
       child: Form(
         key: formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -1254,7 +1326,7 @@ class _AddPhotoSection extends StatelessWidget {
                 children: [
                   _buildTextField("Photo ID", photoIdController, isRequired: false, helperText: "Leave empty to auto-generate", textCapitalization: TextCapitalization.characters, inputFormatters: [UpperCaseTextFormatter()]),
                   const SizedBox(height: 15),
-                  _buildTextField("Photo Title", titleController, minLength: 3, maxLength: 100, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeWordsInputFormatter()]),
+                  _buildTextField("Photo Title", titleController, minLength: 3, maxLength: 100, requireFirstLetterCapital: true, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeWordsInputFormatter()]),
                   const SizedBox(height: 15),
                   Row(
                     children: [
@@ -1324,16 +1396,16 @@ class _AddPhotoSection extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 15),
-                  _buildTextField("Description", descriptionController, maxLines: 3, isRequired: false, hint: "Describe the photo, event, or memory...", minLength: 10, maxLength: 500, textCapitalization: TextCapitalization.sentences, inputFormatters: [CapitalizeFirstLetterFormatter()]),
+                  _buildTextField("Description", descriptionController, maxLines: 3, isRequired: false, hint: "Describe the photo, event, or memory...", minLength: 10, maxLength: 500, requireFirstLetterCapital: true, textCapitalization: TextCapitalization.sentences, inputFormatters: [CapitalizeFirstLetterFormatter()]),
                   const SizedBox(height: 15),
                   Row(
                     children: [
                       Expanded(
-                        child: _buildTextField("Photographer", photographerController, isRequired: false, hint: "Who took the photo?", minLength: 3, maxLength: 50, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeWordsInputFormatter()]),
+                        child: _buildTextField("Photographer", photographerController, isRequired: false, hint: "Who took the photo?", minLength: 3, maxLength: 50, requireFirstLetterCapital: true, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeWordsInputFormatter()]),
                       ),
                       const SizedBox(width: 15),
                       Expanded(
-                        child: _buildTextField("Location", locationController, isRequired: false, hint: "Where was it taken?", minLength: 3, maxLength: 100, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeWordsInputFormatter()]),
+                        child: _buildTextField("Location", locationController, isRequired: false, hint: "Where was it taken?", minLength: 3, maxLength: 100, requireFirstLetterCapital: true, textCapitalization: TextCapitalization.words, inputFormatters: [CapitalizeWordsInputFormatter()]),
                       ),
                     ],
                   ),
@@ -1381,6 +1453,7 @@ class _AddPhotoSection extends StatelessWidget {
     bool isReadOnly = false,
     int? minLength,
     int? maxLength,
+    bool requireFirstLetterCapital = false,
     TextCapitalization textCapitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
   }) {
@@ -1405,6 +1478,10 @@ class _AddPhotoSection extends StatelessWidget {
                }
                if (maxLength != null && val.trim().length > maxLength) {
                  return "Max $maxLength characters";
+               }
+               if (requireFirstLetterCapital) {
+                 final fc = validateFirstLetterCapital(val);
+                 if (fc != null) return fc;
                }
              }
              return null;

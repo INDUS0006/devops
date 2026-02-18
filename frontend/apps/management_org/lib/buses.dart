@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:main_login/main.dart' as main_login;
 import 'main.dart' as app;
 import 'dashboard.dart';
 import 'fees.dart';
@@ -68,6 +69,7 @@ class BusesManagementPage extends StatefulWidget {
 }
 
 class _BusesManagementPageState extends State<BusesManagementPage> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   List<Bus> _buses = [];
   final TextEditingController _searchController = TextEditingController();
   late List<Bus> _visibleBuses;
@@ -336,14 +338,18 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
   }
 
   Widget _buildProfileDetails(Bus bus) {
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: 20,
-      mainAxisSpacing: 20,
-      childAspectRatio: 1.2,
-      children: [
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Small screens (Android/iOS): one record per row
+        final crossAxisCount = constraints.maxWidth < 600 ? 1 : 2;
+        return GridView.count(
+          crossAxisCount: crossAxisCount,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 20,
+          mainAxisSpacing: 20,
+          childAspectRatio: 1.2,
+          children: [
         _DetailCard(
           title: 'Bus Information',
           items: [
@@ -363,7 +369,9 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
             'Stops: ${bus.stops}',
           ],
         ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -724,61 +732,59 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
-          ),
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isCompact = constraints.maxWidth < 900;
+    final showSidebar = MediaQuery.sizeOf(context).width >= 1100;
+    const gradient = LinearGradient(
+      colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    );
 
-            if (isCompact) {
-              return Column(
-                children: [
-                  Expanded(
-                    child: Container(
-                      color: const Color(0xFFF5F6FA),
-                      child: SafeArea(
-                        child: _buildMainContent(isMobile: true),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }
-
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 280,
-                  child: ManagementSidebar(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    activeRoute: '/buses',
-                  ),
-                ),
-                Expanded(
-                  child: Container(
-                    color: const Color(0xFFF5F6FA),
-                    child: SafeArea(
-                      child: _buildMainContent(isMobile: false),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+    final mainContent = Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
         ),
       ),
+      child: Container(
+        color: const Color(0xFFF5F6FA),
+        child: SafeArea(
+          child: _buildMainContent(isMobile: !showSidebar),
+        ),
+      ),
+    );
+
+    if (showSidebar) {
+      return Scaffold(
+        body: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 280,
+              child: ManagementSidebar(
+                gradient: gradient,
+                activeRoute: '/buses',
+              ),
+            ),
+            Expanded(child: mainContent),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      key: _scaffoldKey,
+      drawer: Drawer(
+        child: SizedBox(
+          width: 280,
+          child: ManagementSidebar(
+            gradient: gradient,
+            activeRoute: '/buses',
+          ),
+        ),
+      ),
+      body: SizedBox.expand(child: mainContent),
     );
   }
 
@@ -795,16 +801,24 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
             margin: const EdgeInsets.only(bottom: 30),
             child: Row(
               children: [
+                if (isMobile)
+                  IconButton(
+                    icon: const Icon(Icons.menu),
+                    onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                    tooltip: 'Menu',
+                  ),
+                if (isMobile) const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
                         children: [
                           const Text('🚌', style: TextStyle(fontSize: 32)),
                           const SizedBox(width: 15),
                           Text(
-                            'Buses Management',
+                            'Buses',
                             style: TextStyle(
                               fontSize: isMobile ? 22 : 28,
                               fontWeight: FontWeight.w700,
@@ -813,11 +827,6 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Manage bus routes, drivers, students, and transportation schedules',
-                        style: TextStyle(color: Color(0xFF666666), fontSize: 16),
-                      ),
                     ],
                   ),
                 ),
@@ -825,6 +834,10 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                   _buildUserInfo(),
                   const SizedBox(width: 20),
                   _buildBackButton(),
+                ] else ...[
+                  _buildBackButtonCompact(),
+                  const SizedBox(width: 8),
+                  _buildLogoutButtonCompact(),
                 ],
               ],
             ),
@@ -854,25 +867,25 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
                 children: [
                   _StatCard(
                     label: 'Total Buses',
-                    value: '',
+                    value: '$_totalBuses',
                     icon: '🚌',
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Active Buses',
-                    value: '',
+                    value: '$_activeBuses',
                     icon: '✅',
                     color: Colors.green,
                   ),
                   _StatCard(
                     label: 'Students Transported',
-                    value: '',
+                    value: '$_totalStudents',
                     icon: '👥',
                     color: Colors.orange,
                   ),
                   _StatCard(
                     label: 'Bus Routes',
-                    value: '',
+                    value: '$_totalRoutes',
                     icon: '🛣️',
                     color: Colors.blue,
                   ),
@@ -1040,16 +1053,20 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
     return SchoolProfileHeader(apiService: _apiService);
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ApiService().userRole == 'financial'
-              ? FeesManagementPage()
-              : DashboardPage(),
-        ),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -1076,6 +1093,55 @@ class _BusesManagementPageState extends State<BusesManagementPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
       ),
     );
   }
@@ -1452,23 +1518,35 @@ class _StatCard extends StatelessWidget {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(icon, style: TextStyle(fontSize: 40, color: color)),
-            const SizedBox(height: 10),
-            Text(
-              label.toUpperCase(),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF666666),
-                fontSize: 12,
-                letterSpacing: 1,
-                fontWeight: FontWeight.w600,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(icon, style: TextStyle(fontSize: 40, color: color)),
+              if (value.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                label.toUpperCase(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFF666666),
+                  fontSize: 12,
+                  letterSpacing: 1,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

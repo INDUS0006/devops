@@ -31,19 +31,24 @@ class Migration(migrations.Migration):
             name='time',
             field=models.CharField(blank=True, help_text='Event time (e.g., 09:00 AM - 12:00 PM)', max_length=100),
         ),
-        migrations.CreateModel(
-            name='AwardCertificate',
-            fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('document', models.FileField(help_text='Certificate image/document', upload_to='awards/certificates/')),
-                ('student_id', models.CharField(blank=True, help_text='Student ID this certificate belongs to', max_length=100, null=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('award', models.ForeignKey(help_text='Parent award', on_delete=django.db.models.deletion.CASCADE, related_name='certificates', to='management_admin.award')),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.CreateModel(
+                    name='AwardCertificate',
+                    fields=[
+                        ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                        ('document', models.FileField(help_text='Certificate image/document', upload_to='awards/certificates/')),
+                        ('student_id', models.CharField(blank=True, help_text='Student ID this certificate belongs to', max_length=100, null=True)),
+                        ('created_at', models.DateTimeField(auto_now_add=True)),
+                        ('award', models.ForeignKey(help_text='Parent award', on_delete=django.db.models.deletion.CASCADE, related_name='certificates', to='management_admin.award')),
+                    ],
+                    options={
+                        'verbose_name': 'Award Certificate',
+                        'verbose_name_plural': 'Award Certificates',
+                        'db_table': 'award_certificates',
+                    },
+                ),
             ],
-            options={
-                'verbose_name': 'Award Certificate',
-                'verbose_name_plural': 'Award Certificates',
-                'db_table': 'award_certificates',
-            },
+            database_operations=[],
         ),
     ]

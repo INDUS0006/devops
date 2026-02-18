@@ -3,6 +3,25 @@
 from django.db import migrations, models
 
 
+def add_document_if_missing(apps, schema_editor):
+    from django.db import connection
+    with connection.cursor() as c:
+        c.execute("""
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'management_admin_award' AND column_name = 'document'
+        """)
+        if c.fetchone():
+            return
+        c.execute("""
+            ALTER TABLE management_admin_award
+            ADD COLUMN document VARCHAR(255) NULL
+        """)
+
+
+def _noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,9 +29,16 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='award',
-            name='document',
-            field=models.CharField(blank=True, help_text='Award document/certificate URL', max_length=255, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='award',
+                    name='document',
+                    field=models.CharField(blank=True, help_text='Award document/certificate URL', max_length=255, null=True),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(add_document_if_missing, _noop_reverse),
+            ],
         ),
     ]

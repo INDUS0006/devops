@@ -1266,29 +1266,34 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
 
     return Padding(
       padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [
-          Row(
-            children: weekDaysSmall.map((day) => Expanded(
-              child: Center(
-                child: Text(
-                  day,
-                  style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF718096)),
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final narrow = w < 600;
+          final gridContent = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: weekDaysSmall.map((day) => Expanded(
+                  child: Center(
+                    child: Text(
+                      day,
+                      style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF718096)),
+                    ),
+                  ),
+                )).toList(),
               ),
-            )).toList(),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: GridView.builder(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                childAspectRatio: 1.4, // Reduced height (taller ratio means shorter height relative to width)
-                crossAxisSpacing: 4,
-                mainAxisSpacing: 4,
-              ),
-              itemCount: 42,
-              itemBuilder: (context, index) {
+              const SizedBox(height: 8),
+              Expanded(
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
+                    childAspectRatio: 1.4,
+                    crossAxisSpacing: 4,
+                    mainAxisSpacing: 4,
+                  ),
+                  itemCount: 42,
+                  itemBuilder: (context, index) {
                 final dayNumber = index - startingGridIndex + 1;
                 final isCurrentMonth = dayNumber > 0 && dayNumber <= daysInMonth;
                 
@@ -1367,10 +1372,127 @@ class _TeacherTimetablePageState extends State<TeacherTimetablePage> {
                     ),
                   ),
                 );
-              },
-            ),
-          ),
-        ],
+                  },
+                ),
+              ),
+            ],
+          );
+          if (narrow) {
+            const minWidth = 400.0;
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: minWidth,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: weekDaysSmall.map((day) => Expanded(
+                        child: Center(
+                          child: Text(
+                            day,
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF718096)),
+                          ),
+                        ),
+                      )).toList(),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 280,
+                      child: GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 7,
+                          childAspectRatio: 1.4,
+                          crossAxisSpacing: 4,
+                          mainAxisSpacing: 4,
+                        ),
+                        itemCount: 42,
+                        itemBuilder: (context, index) {
+                          final dayNumber = index - startingGridIndex + 1;
+                          final isCurrentMonth = dayNumber > 0 && dayNumber <= daysInMonth;
+                          if (!isCurrentMonth) {
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: Colors.grey[50],
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                            );
+                          }
+                          final date = DateTime(_currentMonth.year, _currentMonth.month, dayNumber);
+                          final dayOfWeek = date.weekday - 1;
+                          final dayEntries = _timetableEntries.where((e) =>
+                              _entryDayOfWeek(e) == dayOfWeek && !_isExceptionOnDate(e, date)).toList();
+                          final isToday = date.day == DateTime.now().day &&
+                              date.month == DateTime.now().month &&
+                              date.year == DateTime.now().year;
+                          return GestureDetector(
+                            onTap: () => _showDayDetails(date, dayEntries),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: isToday ? const Color(0xFF667EEA) : Colors.grey[200]!,
+                                  width: isToday ? 2 : 1,
+                                ),
+                              ),
+                              child: Stack(
+                                children: [
+                                  Positioned(
+                                    top: 4,
+                                    left: 0,
+                                    right: 0,
+                                    child: Center(
+                                      child: Text(
+                                        dayNumber.toString(),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: isCurrentMonth ? const Color(0xFF2D3748) : Colors.grey[300],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (dayEntries.isNotEmpty)
+                                    Positioned(
+                                      bottom: 6,
+                                      left: 0,
+                                      right: 0,
+                                      child: Center(
+                                        child: Wrap(
+                                          spacing: 2,
+                                          runSpacing: 2,
+                                          alignment: WrapAlignment.center,
+                                          children: dayEntries.take(4).map((e) {
+                                            final color = Color(int.parse(e['color']?.replaceAll('#', '0xFF') ?? '0xFF667EEA'));
+                                            return Container(
+                                              width: 5,
+                                              height: 5,
+                                              decoration: BoxDecoration(
+                                                color: color,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            );
+                                          }).toList(),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          return gridContent;
+        },
       ),
     );
   }
@@ -1883,6 +2005,7 @@ class _TimetableEntryDialogState extends State<_TimetableEntryDialog> {
           padding: const EdgeInsets.only(top: 8),
           child: Form(
             key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

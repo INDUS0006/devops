@@ -10,9 +10,19 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='school',
-            name='alternate_phone',
-            field=models.CharField(blank=True, help_text='Alternate contact phone number', max_length=20, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='school',
+                    name='alternate_phone',
+                    field=models.CharField(blank=True, help_text='Alternate contact phone number', max_length=20, null=True),
+                ),
+            ],
+            database_operations=[
+                migrations.RunSQL(
+                    sql="ALTER TABLE schools ADD COLUMN IF NOT EXISTS alternate_phone varchar(20) NULL;",
+                    reverse_sql="ALTER TABLE schools DROP COLUMN IF EXISTS alternate_phone;",
+                )
+            ],
         ),
     ]

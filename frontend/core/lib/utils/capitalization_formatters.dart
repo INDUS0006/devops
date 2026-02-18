@@ -111,3 +111,17 @@ class UpperCaseTextFormatter extends TextInputFormatter {
     return newValue.copyWith(text: newValue.text.toUpperCase());
   }
 }
+
+/// Validates that the first character of [value] is a capital letter (if it is a letter).
+/// Use for name, title, description fields — not for IDs (student-id, teacher-id, etc.).
+/// Returns error message for real-time and submit validation; returns null if valid or empty.
+String? validateFirstLetterCapital(String? value) {
+  if (value == null) return null;
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return null;
+  final first = trimmed[0];
+  if (RegExp(r'[a-zA-Z]').hasMatch(first) && first == first.toLowerCase()) {
+    return 'First letter must be capital';
+  }
+  return null;
+}

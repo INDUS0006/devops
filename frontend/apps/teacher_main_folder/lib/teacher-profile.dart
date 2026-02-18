@@ -1225,6 +1225,24 @@ class _TeacherProfilePageState extends State<TeacherProfilePage>
                         return;
                       }
 
+                      if (oldPasswordController.text == newPasswordController.text) {
+                        if (!mounted) return;
+                        showDialog(
+                          context: sbContext,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Validation Error'),
+                            content: const Text('New password must be different from current password.'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('OK'),
+                              ),
+                            ],
+                          ),
+                        );
+                        return;
+                      }
+
                       setDialogState(() => isLoading = true);
 
                       // Assuming AuthService is imported and available

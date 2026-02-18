@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
 import 'widgets/school_profile_header.dart';
+import 'widgets/management_sidebar.dart';
 
 class AddNewBusPage extends StatefulWidget {
   const AddNewBusPage({super.key});
@@ -12,6 +15,7 @@ class AddNewBusPage extends StatefulWidget {
 
 class _AddNewBusPageState extends State<AddNewBusPage> {
   final _formKey = GlobalKey<FormState>();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   final _busNumberController = TextEditingController();
   final _capacityController = TextEditingController();
@@ -250,144 +254,22 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
 
   @override
   Widget build(BuildContext context) {
+    final showSidebar = MediaQuery.sizeOf(context).width >= 1100;
     final gradient = const LinearGradient(
       colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
     );
 
-    return Scaffold(
-      body: Row(
-        children: [
-          // Sidebar
-          Container(
-            width: 280,
-            decoration: BoxDecoration(
-              gradient: gradient,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(2, 0),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                children: [
-                  Container(
-                    margin: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        width: 1.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.asset(
-                        'packages/management_org/assets/Vidyarambh.png',
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.high,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            height: 120,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.school,
-                              size: 56,
-                              color: Color(0xFF667EEA),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      children: [
-                        _NavItem(
-                          icon: '📊',
-                          title: 'Overview',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/dashboard'),
-                        ),
-                        _NavItem(
-                          icon: '👨‍🏫',
-                          title: 'Teachers',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/teachers'),
-                        ),
-                        _NavItem(
-                          icon: '👥',
-                          title: 'Students',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/students'),
-                        ),
-                        _NavItem(
-                          icon: '🚌',
-                          title: 'Buses',
-                          isActive: true,
-                        ),
-                        _NavItem(
-                          icon: '🎯',
-                          title: 'Activities',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/activities'),
-                        ),
-                        _NavItem(
-                          icon: '📅',
-                          title: 'Events',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/events'),
-                        ),
-                        _NavItem(
-                          icon: '📆',
-                          title: 'Calendar',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/calendar'),
-                        ),
-                        _NavItem(
-                          icon: '🔔',
-                          title: 'Notifications',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/notifications'),
-                        ),
-                        _NavItem(
-                          icon: '🛣️',
-                          title: 'Bus Routes',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/bus-routes'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          // Main Content
-          Expanded(
-            child: Container(
-              color: const Color(0xFFF5F6FA),
-              child: SafeArea(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      // Header
-                      Container(
+    final mainContent = Container(
+      color: const Color(0xFFF5F6FA),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              if (!showSidebar) _buildMobileBar(context),
+              // Header
+              Container(
                         margin: const EdgeInsets.all(20),
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
@@ -401,41 +283,86 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                             ),
                           ],
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'Add New Bus',
-                              style: TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.black87,
-                              ),
-                            ),
-                            Row(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final narrow = constraints.maxWidth < 600;
+                            if (narrow) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text(
+                                    'Add New Bus',
+                                    style: TextStyle(
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.black87,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      SchoolProfileHeader(apiService: ApiService()),
+                                      ElevatedButton.icon(
+                                        onPressed: () {
+                                          if (Navigator.canPop(context)) {
+                                            Navigator.pop(context);
+                                          } else {
+                                            Navigator.pushReplacementNamed(context, '/buses');
+                                          }
+                                        },
+                                        icon: const Icon(Icons.arrow_back),
+                                        label: const Text('Back to Buses'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.grey[700],
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 16, vertical: 12),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              );
+                            }
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                SchoolProfileHeader(apiService: ApiService()),
-                                const SizedBox(width: 15),
-                                ElevatedButton.icon(
-                                  onPressed: () {
-                                    if (Navigator.canPop(context)) {
-                                      Navigator.pop(context);
-                                    } else {
-                                      Navigator.pushReplacementNamed(context, '/buses');
-                                    }
-                                  },
-                                  icon: const Icon(Icons.arrow_back),
-                                  label: const Text('Back to Buses'),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.grey[700],
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 12),
+                                const Text(
+                                  'Add New Bus',
+                                  style: TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.black87,
                                   ),
                                 ),
+                                Row(
+                                  children: [
+                                    SchoolProfileHeader(apiService: ApiService()),
+                                    const SizedBox(width: 15),
+                                    ElevatedButton.icon(
+                                      onPressed: () {
+                                        if (Navigator.canPop(context)) {
+                                          Navigator.pop(context);
+                                        } else {
+                                          Navigator.pushReplacementNamed(context, '/buses');
+                                        }
+                                      },
+                                      icon: const Icon(Icons.arrow_back),
+                                      label: const Text('Back to Buses'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.grey[700],
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 16, vertical: 12),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ],
-                            ),
-                          ],
+                            );
+                          },
                         ),
                       ),
                       // Form Container
@@ -456,6 +383,7 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                         constraints: const BoxConstraints(maxWidth: 800),
                         child: Form(
                           key: _formKey,
+                          autovalidateMode: AutovalidateMode.onUserInteraction,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -469,14 +397,6 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                                         fontSize: 28,
                                         fontWeight: FontWeight.bold,
                                         color: Colors.black87,
-                                      ),
-                                    ),
-                                    SizedBox(height: 10),
-                                    Text(
-                                      'Enter bus details, driver information, and route',
-                                      style: TextStyle(
-                                        color: Colors.grey,
-                                        fontSize: 16,
                                       ),
                                     ),
                                   ],
@@ -634,7 +554,7 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                                       controller: _capacityController,
                                       decoration: InputDecoration(
                                         labelText: 'Passenger Capacity *',
-                                        hintText: 'Enter passenger capacity',
+                                        hintText: 'e.g., 99',
                                         border: OutlineInputBorder(
                                           borderRadius: BorderRadius.circular(10),
                                         ),
@@ -643,6 +563,10 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                                         prefixIcon: const Icon(Icons.people),
                                       ),
                                       keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                        LengthLimitingTextInputFormatter(2),
+                                      ],
                                       validator: (value) {
                                         if (value == null || value.trim().isEmpty) {
                                           return 'Please enter passenger capacity';
@@ -651,8 +575,8 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                                         if (n == null) {
                                           return 'Please enter a valid number';
                                         }
-                                        if (n < 1 || n > 200) {
-                                          return 'Capacity must be between 1 and 200';
+                                        if (n < 1 || n > 99) {
+                                          return 'Capacity must be 1–99 (2 digits)';
                                         }
                                         return null;
                                       },
@@ -706,10 +630,14 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                                         fillColor: Colors.white,
                                         prefixIcon: const Icon(Icons.person),
                                       ),
+                                      textCapitalization: TextCapitalization.words,
+                                      inputFormatters: [CapitalizeWordsInputFormatter()],
                                       validator: (value) {
                                         if (value == null || value.trim().isEmpty) {
                                           return 'Please enter driver name';
                                         }
+                                        final fc = validateFirstLetterCapital(value);
+                                        if (fc != null) return fc;
                                         return null;
                                       },
                                     ),
@@ -729,16 +657,17 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                                         prefixIcon: const Icon(Icons.phone),
                                       ),
                                       keyboardType: TextInputType.phone,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                        LengthLimitingTextInputFormatter(10),
+                                      ],
                                       validator: (value) {
                                         if (value == null || value.trim().isEmpty) {
                                           return 'Please enter driver phone number';
                                         }
                                         final digits = value.replaceAll(RegExp(r'[\s\-+]'), '').replaceAll('91', '');
-                                        if (digits.length < 10) {
-                                          return 'Enter at least 10 digits';
-                                        }
-                                        if (!RegExp(r'^\d+$').hasMatch(digits)) {
-                                          return 'Phone number must contain only digits';
+                                        if (digits.length != 10 || !RegExp(r'^\d+$').hasMatch(digits)) {
+                                          return 'Phone number must be exactly 10 digits.';
                                         }
                                         return null;
                                       },
@@ -843,10 +772,14 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                                         fillColor: Colors.white,
                                         prefixIcon: const Icon(Icons.route),
                                       ),
+                                      textCapitalization: TextCapitalization.words,
+                                      inputFormatters: [CapitalizeWordsInputFormatter()],
                                       validator: (value) {
                                         if (value == null || value.trim().isEmpty) {
                                           return 'Please enter route name';
                                         }
+                                        final fc = validateFirstLetterCapital(value);
+                                        if (fc != null) return fc;
                                         return null;
                                       },
                                     ),
@@ -1200,54 +1133,46 @@ class _AddNewBusPageState extends State<AddNewBusPage> {
                   ),
                 ),
               ),
+    );
+    return showSidebar
+        ? Scaffold(
+            body: Row(
+              children: [
+                ManagementSidebar(gradient: gradient, activeRoute: '/buses'),
+                Expanded(child: mainContent),
+              ],
+            ),
+          )
+        : Scaffold(
+            key: _scaffoldKey,
+            drawer: Drawer(
+              child: SizedBox(
+                width: 280,
+                child: ManagementSidebar(gradient: gradient, activeRoute: '/buses'),
+              ),
+            ),
+            body: SizedBox.expand(child: mainContent),
+          );
+  }
+
+  Widget _buildMobileBar(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.menu),
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            tooltip: 'Menu',
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Add New Bus',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  final String icon;
-  final String title;
-  final VoidCallback? onTap;
-  final bool isActive;
-
-  const _NavItem({
-    required this.icon,
-    required this.title,
-    this.onTap,
-    this.isActive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: isActive
-            ? Colors.white.withValues(alpha: 0.3)
-            : Colors.white.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        leading: Text(
-          icon,
-          style: const TextStyle(fontSize: 18),
-        ),
-        title: Text(
-          title,
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-            fontSize: 14,
-          ),
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        onTap: onTap,
       ),
     );
   }

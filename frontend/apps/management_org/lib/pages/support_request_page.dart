@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:main_login/main.dart' as main_login;
 import '../widgets/management_sidebar.dart';
 import '../management_routes.dart';
 import 'package:intl/intl.dart';
@@ -402,58 +403,71 @@ class _SupportRequestPageState extends State<SupportRequestPage> {
 
   Widget _buildHeader() {
     return GlassContainer(
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 30),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+      child: Builder(
+        builder: (context) {
+          final narrow = MediaQuery.sizeOf(context).width < 500;
+          return Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('🛠️', style: TextStyle(fontSize: 32)),
-                    const SizedBox(width: 15),
-                    const Text(
-                      'Support Required',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF333333),
-                      ),
-                    ),
-                    if (_totalTickets > 0) ...[
-                      const SizedBox(width: 15),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF667EEA).withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFF667EEA).withOpacity(0.3)),
-                        ),
-                        child: Text(
-                          '$_totalTickets Tickets Raised',
-                          style: const TextStyle(
-                            color: Color(0xFF667EEA),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
+                    Row(
+                      children: [
+                        const Text('🛠️', style: TextStyle(fontSize: 32)),
+                        const SizedBox(width: 15),
+                        Expanded(
+                          child: Text(
+                            'Support Required',
+                            style: TextStyle(
+                              fontSize: narrow ? 20 : 28,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF333333),
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
                           ),
                         ),
-                      ),
-                    ],
+                        if (_totalTickets > 0 && !narrow) ...[
+                          const SizedBox(width: 15),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF667EEA).withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: const Color(0xFF667EEA).withOpacity(0.3)),
+                            ),
+                            child: Text(
+                              '$_totalTickets Tickets Raised',
+                              style: const TextStyle(
+                                color: Color(0xFF667EEA),
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Tell us how we can help you. Our support team typically responds within 24 hours.',
-                  style: TextStyle(color: Color(0xFF666666), fontSize: 16),
-                ),
+              ),
+              if (narrow) ...[
+                SchoolProfileHeader(apiService: ApiService(), compact: true),
+                const SizedBox(width: 8),
+                _buildBackButtonCompact(),
+                const SizedBox(width: 8),
+                _buildLogoutButtonCompact(),
+              ] else ...[
+                _buildUserInfo(),
+                const SizedBox(width: 20),
+                _buildBackButton(),
               ],
-            ),
-          ),
-          _buildUserInfo(),
-          const SizedBox(width: 20),
-          _buildBackButton(),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -462,12 +476,16 @@ class _SupportRequestPageState extends State<SupportRequestPage> {
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const DashboardPage()),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const DashboardPage()),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -498,6 +516,55 @@ class _SupportRequestPageState extends State<SupportRequestPage> {
     );
   }
 
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
   Widget _buildSupportForm(Color primaryColor) {
     return Container(
       constraints: const BoxConstraints(maxWidth: 800),
@@ -516,6 +583,7 @@ class _SupportRequestPageState extends State<SupportRequestPage> {
         padding: const EdgeInsets.all(40),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

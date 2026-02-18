@@ -3,6 +3,28 @@
 from django.db import migrations, models
 
 
+def add_school_id_if_missing(apps, schema_editor):
+    """Add school_id to users only if it does not exist (idempotent)."""
+    from django.db import connection
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'users' AND column_name = 'school_id'
+        """)
+        if cursor.fetchone():
+            return
+        cursor.execute("""
+            ALTER TABLE users ADD COLUMN school_id VARCHAR(100) NULL
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS users_school_id_idx ON users (school_id)
+        """)
+
+
+def noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,9 +32,16 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='user',
-            name='school_id',
-            field=models.CharField(blank=True, db_index=True, editable=False, help_text='School ID for filtering (read-only, auto-populated from related models)', max_length=100, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='user',
+                    name='school_id',
+                    field=models.CharField(blank=True, db_index=True, editable=False, help_text='School ID for filtering (read-only, auto-populated from related models)', max_length=100, null=True),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(add_school_id_if_missing, noop_reverse),
+            ],
         ),
     ]

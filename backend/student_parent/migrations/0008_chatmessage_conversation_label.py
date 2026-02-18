@@ -10,9 +10,14 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='chatmessage',
-            name='conversation_label',
-            field=models.CharField(blank=True, help_text='Human-readable label showing who is chatting (e.g., "Hari (Class 5-B) ↔ Sushil (Class 6-A)" or "Group: Study Group")', max_length=500, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='chatmessage',
+                    name='conversation_label',
+                    field=models.CharField(blank=True, help_text='Human-readable label showing who is chatting (e.g., "Hari (Class 5-B) ↔ Sushil (Class 6-A)" or "Group: Study Group")', max_length=500, null=True),
+                ),
+            ],
+            database_operations=[],
         ),
     ]

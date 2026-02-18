@@ -6,11 +6,14 @@ import 'school_profile_dialog.dart';
 class SchoolProfileHeader extends StatefulWidget {
   final ApiService apiService;
   final bool isMobile;
+  /// When true, show only the avatar (for narrow app bars on small screens).
+  final bool compact;
 
   const SchoolProfileHeader({
     super.key,
     required this.apiService,
     this.isMobile = false,
+    this.compact = false,
   });
 
   @override
@@ -102,6 +105,13 @@ class _SchoolProfileHeaderState extends State<SchoolProfileHeader> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.compact) {
+      return InkWell(
+        onTap: _showSchoolProfile,
+        borderRadius: BorderRadius.circular(24),
+        child: _buildSchoolAvatar(size: 36),
+      );
+    }
     if (widget.isMobile) {
       return InkWell(
         onTap: _showSchoolProfile,
@@ -128,14 +138,14 @@ class _SchoolProfileHeaderState extends State<SchoolProfileHeader> {
     );
   }
 
-  Widget _buildSchoolAvatar() {
+  Widget _buildSchoolAvatar({double size = 45}) {
     final initial = _schoolName?.isNotEmpty == true 
         ? _schoolName![0].toUpperCase() 
         : 'S';
     
     return Container(
-      width: 45,
-      height: 45,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: _schoolLogoUrl == null ? const LinearGradient(
@@ -146,17 +156,17 @@ class _SchoolProfileHeaderState extends State<SchoolProfileHeader> {
         child: _schoolLogoUrl != null
             ? Image.network(
                 _schoolLogoUrl!,
-                width: 45,
-                height: 45,
+                width: size,
+                height: size,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stackTrace) {
                   return Center(
                     child: Text(
                       initial,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
-                        fontSize: 18,
+                        fontSize: size > 40 ? 18 : 14,
                       ),
                     ),
                   );
@@ -165,10 +175,10 @@ class _SchoolProfileHeaderState extends State<SchoolProfileHeader> {
             : Center(
                 child: Text(
                   initial,
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
-                    fontSize: 18,
+                    fontSize: size > 40 ? 18 : 14,
                   ),
                 ),
               ),

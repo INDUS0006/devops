@@ -70,16 +70,20 @@ class _ExaminationManagementPageState
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ApiService().userRole == 'financial'
-              ? FeesManagementPage()
-              : DashboardPage(),
-        ),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -110,6 +114,54 @@ class _ExaminationManagementPageState
     );
   }
 
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -735,24 +787,39 @@ class _ExaminationManagementPageState
                         children: [
                           // --- TOP HEADER ---
                           GlassContainer(
-                            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 30),
+                            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
                             margin: const EdgeInsets.only(bottom: 30),
-                            child: Row(
-                              children: [
-                                const Expanded(
-                                  child: Text(
-                                    'Examination Management',
-                                    style: TextStyle(
-                                      fontSize: 28,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF333333),
+                            child: Builder(
+                              builder: (context) {
+                                final narrow = MediaQuery.sizeOf(context).width < 500;
+                                return Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Examinations',
+                                        style: TextStyle(
+                                          fontSize: narrow ? 20 : 28,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF333333),
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                _buildUserInfo(),
-                                const SizedBox(width: 20),
-                                _buildBackButton(),
-                              ],
+                                    if (narrow) ...[
+                                      SchoolProfileHeader(apiService: ApiService(), compact: true),
+                                      const SizedBox(width: 8),
+                                      _buildBackButtonCompact(),
+                                      const SizedBox(width: 8),
+                                      _buildLogoutButtonCompact(),
+                                    ] else ...[
+                                      _buildUserInfo(),
+                                      const SizedBox(width: 20),
+                                      _buildBackButton(),
+                                    ],
+                                  ],
+                                );
+                              },
                             ),
                           ),
                           const SizedBox(height: 24),
@@ -860,7 +927,7 @@ class _StatsOverview extends StatelessWidget {
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final crossAxisCount = w < 400 ? 1 : w < 600 ? 2 : w < 900 ? 3 : 4;
-        final childAspectRatio = w < 400 ? 2.0 : w < 600 ? 1.3 : 1.0;
+        final childAspectRatio = w < 400 ? 2.2 : w < 600 ? 1.5 : 1.35;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 24),
           child: GridView.count(
@@ -873,25 +940,25 @@ class _StatsOverview extends StatelessWidget {
             children: [
               _StatCard(
                 label: 'Total Exams',
-                value: '',
+                value: '${stats['total'] ?? 0}',
                 icon: '📝',
                 color: const Color(0xFF667EEA),
               ),
               _StatCard(
                 label: 'Upcoming',
-                value: '',
+                value: '${stats['upcoming'] ?? 0}',
                 icon: '📅',
                 color: Colors.orange,
               ),
               _StatCard(
                 label: 'Completed',
-                value: '',
+                value: '${stats['completed'] ?? 0}',
                 icon: '✅',
                 color: Colors.green,
               ),
               _StatCard(
                 label: 'Avg Marks',
-                value: '',
+                value: '${stats['avg'] ?? 0}',
                 icon: '📈',
                 color: Colors.blue,
               ),
@@ -921,31 +988,43 @@ class _StatCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       elevation: 5,
-      shadowColor: Colors.black.withOpacity(0.1),
+      shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(12.0),
+        padding: const EdgeInsets.all(10.0),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(icon, style: TextStyle(fontSize: 40, color: color)),
-            const SizedBox(height: 10),
-            Text(
-              label.toUpperCase(),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF666666),
-                fontSize: 12,
-                letterSpacing: 1,
-                fontWeight: FontWeight.w600,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(icon, style: TextStyle(fontSize: 32, color: color)),
+              if (value.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Text(
+                label.toUpperCase(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFF666666),
+                  fontSize: 11,
+                  letterSpacing: 0.8,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1019,235 +1098,351 @@ class _AddExamSection extends StatelessWidget {
       ),
       child: Form(
         key: formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.description_outlined, color: Colors.blue),
-                ),
-                const SizedBox(width: 16),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF2D3748),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
-            
-            _buildSectionHeader('General Information', Icons.info_outline),
-            const SizedBox(height: 16),
-            _buildTextField(
-              controller: titleController,
-              label: 'Exam Title *',
-              hint: 'Enter exam title',
-              icon: Icons.title,
-              textCapitalization: TextCapitalization.words,
-              inputFormatters: [CapitalizeWordsInputFormatter()],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildDropdown(
-                    label: 'Exam Type *',
-                    value: typeValue,
-                    onChanged: onTypeChanged,
-                    icon: Icons.category_outlined,
-                    items: const [
-                      DropdownMenuItem(value: 'unit-test', child: Text('Unit Test')),
-                      DropdownMenuItem(value: 'mid-term', child: Text('Mid Term')),
-                      DropdownMenuItem(value: 'final', child: Text('Final Exam')),
-                      DropdownMenuItem(value: 'practical', child: Text('Practical')),
-                      DropdownMenuItem(value: 'project', child: Text('Project')),
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isNarrow = constraints.maxWidth < 600;
+            const gap = 16.0;
+            return SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.blue.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(Icons.description_outlined, color: Colors.blue),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF2D3748),
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildTextField(
-                    controller: subjectController,
-                    label: 'Subject *',
-                    hint: 'Enter subject name',
-                    icon: Icons.book_outlined,
+                  const SizedBox(height: 32),
+                  _buildSectionHeader('General Information', Icons.info_outline),
+                  const SizedBox(height: 16),
+                  _buildTextField(
+                    controller: titleController,
+                    label: 'Exam Title *',
+                    hint: 'Enter exam title',
+                    icon: Icons.title,
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: [CapitalizeWordsInputFormatter()],
                   ),
-                ),
-              ],
-            ),
-            
-            const SizedBox(height: 24),
-            _buildSectionHeader('Schedule Details', Icons.schedule),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: FormField<DateTime>(
-                    initialValue: dateValue,
-                    validator: (v) => v == null ? 'Required' : null,
-                    builder: (state) => _DatePickerField(
-                      label: 'Exam Date *',
-                      value: dateValue,
-                      onTap: () async {
-                        await onPickDate();
-                        state.didChange(dateValue);
-                      },
-                      errorText: state.errorText,
+                  if (isNarrow) ...[
+                    const SizedBox(height: gap),
+                    _buildDropdown(
+                      label: 'Exam Type *',
+                      value: typeValue,
+                      onChanged: onTypeChanged,
+                      icon: Icons.category_outlined,
+                      items: const [
+                        DropdownMenuItem(value: 'unit-test', child: Text('Unit Test')),
+                        DropdownMenuItem(value: 'mid-term', child: Text('Mid Term')),
+                        DropdownMenuItem(value: 'final', child: Text('Final Exam')),
+                        DropdownMenuItem(value: 'practical', child: Text('Practical')),
+                        DropdownMenuItem(value: 'project', child: Text('Project')),
+                      ],
                     ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: FormField<TimeOfDay>(
-                    initialValue: timeValue,
-                    validator: (v) => v == null ? 'Required' : null,
-                    builder: (state) => _TimePickerField(
-                      label: 'Exam Time *',
-                      value: timeValue,
-                      onTap: () async {
-                        await onPickTime();
-                        state.didChange(timeValue);
-                      },
-                      errorText: state.errorText,
+                    const SizedBox(height: gap),
+                    _buildTextField(
+                      controller: subjectController,
+                      label: 'Subject *',
+                      hint: 'Enter subject name',
+                      icon: Icons.book_outlined,
+                      textCapitalization: TextCapitalization.words,
+                      inputFormatters: [CapitalizeWordsInputFormatter()],
                     ),
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildTextField(
-                    controller: durationController,
-                    label: 'Duration (mins) *',
-                    hint: 'e.g. 120',
-                    icon: Icons.timer_outlined,
-                    keyboardType: TextInputType.number,
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return 'Required';
-                      final n = int.tryParse(v.trim());
-                      if (n == null) return 'Enter a valid number';
-                      if (n < 1 || n > 600) return 'Duration must be 1–600 minutes';
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildTextField(
-                    controller: marksController,
-                    label: 'Max Marks *',
-                    hint: 'e.g. 100',
-                    icon: Icons.grade_outlined,
-                    keyboardType: TextInputType.number,
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return 'Required';
-                      final n = int.tryParse(v.trim());
-                      if (n == null) return 'Enter a valid number';
-                      if (n < 1 || n > 1000) return 'Marks must be 1–1000';
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-            _buildSectionHeader('Academic & Location', Icons.school_outlined),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: _buildDropdown(
-                    label: 'Class *',
-                    value: classValue,
-                    onChanged: onClassChanged,
-                    icon: Icons.class_outlined,
-                    items: _classOptions,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _buildTextField(
-                    controller: sectionController,
-                    label: 'Section *',
-                    hint: 'e.g. A, ALL',
-                    icon: Icons.group_outlined,
-                    textCapitalization: TextCapitalization.characters,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
-                      UpperCaseTextFormatter(),
-                    ],
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-                  ),
-                ),
-              ],
-            ),
-            _buildTextField(
-              controller: locationController,
-              label: 'Location/Hall (optional)',
-              hint: 'e.g. Main Hall, Room 101',
-              icon: Icons.location_on_outlined,
-              textCapitalization: TextCapitalization.words,
-              inputFormatters: [CapitalizeWordsInputFormatter()],
-              validator: (_) => null,
-            ),
-            _buildTextField(
-              controller: descriptionController,
-              label: 'Description (optional)',
-              hint: 'Enter exam topics or notes',
-              icon: Icons.notes_outlined,
-              maxLines: 3,
-              textCapitalization: TextCapitalization.sentences,
-              inputFormatters: [CapitalizeFirstLetterFormatter()],
-              validator: (_) => null,
-            ),
-
-            const SizedBox(height: 32),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: isSubmitting ? null : onSubmit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF667EEA),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  elevation: 2,
-                  shadowColor: Colors.blueAccent.withOpacity(0.5),
-                ),
-                child: isSubmitting
-                    ? const SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
+                  ] else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildDropdown(
+                            label: 'Exam Type *',
+                            value: typeValue,
+                            onChanged: onTypeChanged,
+                            icon: Icons.category_outlined,
+                            items: const [
+                              DropdownMenuItem(value: 'unit-test', child: Text('Unit Test')),
+                              DropdownMenuItem(value: 'mid-term', child: Text('Mid Term')),
+                              DropdownMenuItem(value: 'final', child: Text('Final Exam')),
+                              DropdownMenuItem(value: 'practical', child: Text('Practical')),
+                              DropdownMenuItem(value: 'project', child: Text('Project')),
+                            ],
+                          ),
                         ),
-                      )
-                    : Text(
-                        buttonLabel,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _buildTextField(
+                            controller: subjectController,
+                            label: 'Subject *',
+                            hint: 'Enter subject name',
+                            icon: Icons.book_outlined,
+                            textCapitalization: TextCapitalization.words,
+                            inputFormatters: [CapitalizeWordsInputFormatter()],
+                          ),
                         ),
+                      ],
+                    ),
+                  const SizedBox(height: 24),
+                  _buildSectionHeader('Schedule Details', Icons.schedule),
+                  const SizedBox(height: 16),
+                  if (isNarrow) ...[
+                    FormField<DateTime>(
+                      initialValue: dateValue,
+                      validator: (v) => v == null ? 'Required' : null,
+                      builder: (state) => _DatePickerField(
+                        label: 'Exam Date *',
+                        value: dateValue,
+                        onTap: () async {
+                          await onPickDate();
+                          state.didChange(dateValue);
+                        },
+                        errorText: state.errorText,
                       ),
+                    ),
+                    const SizedBox(height: gap),
+                    FormField<TimeOfDay>(
+                      initialValue: timeValue,
+                      validator: (v) => v == null ? 'Required' : null,
+                      builder: (state) => _TimePickerField(
+                        label: 'Exam Time *',
+                        value: timeValue,
+                        onTap: () async {
+                          await onPickTime();
+                          state.didChange(timeValue);
+                        },
+                        errorText: state.errorText,
+                      ),
+                    ),
+                    const SizedBox(height: gap),
+                    _buildTextField(
+                      controller: durationController,
+                      label: 'Duration (mins) *',
+                      hint: 'e.g. 120',
+                      icon: Icons.timer_outlined,
+                      keyboardType: TextInputType.number,
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'Required';
+                        final n = int.tryParse(v.trim());
+                        if (n == null) return 'Enter a valid number';
+                        if (n < 1 || n > 600) return 'Duration must be 1–600 minutes';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: gap),
+                    _buildTextField(
+                      controller: marksController,
+                      label: 'Max Marks *',
+                      hint: 'e.g. 100',
+                      icon: Icons.grade_outlined,
+                      keyboardType: TextInputType.number,
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return 'Required';
+                        final n = int.tryParse(v.trim());
+                        if (n == null) return 'Enter a valid number';
+                        if (n < 1 || n > 1000) return 'Marks must be 1–1000';
+                        return null;
+                      },
+                    ),
+                  ] else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FormField<DateTime>(
+                            initialValue: dateValue,
+                            validator: (v) => v == null ? 'Required' : null,
+                            builder: (state) => _DatePickerField(
+                              label: 'Exam Date *',
+                              value: dateValue,
+                              onTap: () async {
+                                await onPickDate();
+                                state.didChange(dateValue);
+                              },
+                              errorText: state.errorText,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: FormField<TimeOfDay>(
+                            initialValue: timeValue,
+                            validator: (v) => v == null ? 'Required' : null,
+                            builder: (state) => _TimePickerField(
+                              label: 'Exam Time *',
+                              value: timeValue,
+                              onTap: () async {
+                                await onPickTime();
+                                state.didChange(timeValue);
+                              },
+                              errorText: state.errorText,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildTextField(
+                            controller: durationController,
+                            label: 'Duration (mins) *',
+                            hint: 'e.g. 120',
+                            icon: Icons.timer_outlined,
+                            keyboardType: TextInputType.number,
+                            validator: (v) {
+                              if (v == null || v.trim().isEmpty) return 'Required';
+                              final n = int.tryParse(v.trim());
+                              if (n == null) return 'Enter a valid number';
+                              if (n < 1 || n > 600) return 'Duration must be 1–600 minutes';
+                              return null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _buildTextField(
+                            controller: marksController,
+                            label: 'Max Marks *',
+                            hint: 'e.g. 100',
+                            icon: Icons.grade_outlined,
+                            keyboardType: TextInputType.number,
+                            validator: (v) {
+                              if (v == null || v.trim().isEmpty) return 'Required';
+                              final n = int.tryParse(v.trim());
+                              if (n == null) return 'Enter a valid number';
+                              if (n < 1 || n > 1000) return 'Marks must be 1–1000';
+                              return null;
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                  _buildSectionHeader('Academic & Location', Icons.school_outlined),
+                  const SizedBox(height: 16),
+                  if (isNarrow) ...[
+                    _buildDropdown(
+                      label: 'Class *',
+                      value: classValue,
+                      onChanged: onClassChanged,
+                      icon: Icons.class_outlined,
+                      items: _classOptions,
+                    ),
+                    const SizedBox(height: gap),
+                    _buildTextField(
+                      controller: sectionController,
+                      label: 'Section *',
+                      hint: 'e.g. A, ALL',
+                      icon: Icons.group_outlined,
+                      textCapitalization: TextCapitalization.characters,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
+                        UpperCaseTextFormatter(),
+                      ],
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    ),
+                  ] else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildDropdown(
+                            label: 'Class *',
+                            value: classValue,
+                            onChanged: onClassChanged,
+                            icon: Icons.class_outlined,
+                            items: _classOptions,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _buildTextField(
+                            controller: sectionController,
+                            label: 'Section *',
+                            hint: 'e.g. A, ALL',
+                            icon: Icons.group_outlined,
+                            textCapitalization: TextCapitalization.characters,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(RegExp(r'[A-Z]')),
+                              UpperCaseTextFormatter(),
+                            ],
+                            validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  _buildTextField(
+                    controller: locationController,
+                    label: 'Location/Hall (optional)',
+                    hint: 'e.g. Main Hall, Room 101',
+                    icon: Icons.location_on_outlined,
+                    textCapitalization: TextCapitalization.words,
+                    inputFormatters: [CapitalizeWordsInputFormatter()],
+                    validator: (_) => null,
+                  ),
+                  _buildTextField(
+                    controller: descriptionController,
+                    label: 'Description (optional)',
+                    hint: 'Enter exam topics or notes',
+                    icon: Icons.notes_outlined,
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    inputFormatters: [CapitalizeFirstLetterFormatter()],
+                    validator: (_) => null,
+                  ),
+                  const SizedBox(height: 32),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: isSubmitting ? null : onSubmit,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF667EEA),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 18),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 2,
+                        shadowColor: Colors.blueAccent.withOpacity(0.5),
+                      ),
+                      child: isSubmitting
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : Text(
+                              buttonLabel,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -1760,16 +1955,19 @@ class _ExamGrid extends StatelessWidget {
       );
     }
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: 20,
-        mainAxisSpacing: 20,
-        mainAxisExtent: 300,
-      ),
-      itemCount: exams.length,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final crossAxisCount = constraints.maxWidth < 600 ? 1 : 2;
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: 20,
+            mainAxisSpacing: 20,
+            mainAxisExtent: 300,
+          ),
+          itemCount: exams.length,
       itemBuilder: (context, index) {
         final exam = exams[index];
         return Container(
@@ -1918,6 +2116,8 @@ class _ExamGrid extends StatelessWidget {
               ),
             ],
           ),
+        );
+      },
         );
       },
     );

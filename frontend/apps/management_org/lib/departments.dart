@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:main_login/main.dart' as main_login;
 import 'dashboard.dart';
 import 'fees.dart';
 import 'package:core/api/api_service.dart';
@@ -366,16 +367,20 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ApiService().userRole == 'financial'
-              ? FeesManagementPage()
-              : DashboardPage(),
-        ),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -406,6 +411,55 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
     );
   }
 
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final stats = _getStats();
@@ -427,50 +481,70 @@ class _DepartmentsManagementPageState extends State<DepartmentsManagementPage> {
                       Padding(
                         padding: const EdgeInsets.all(20),
                         child: GlassContainer(
-                          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 30),
-                          child: Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Department Management',
-                                  style: TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF333333),
+                          padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+                          child: Builder(
+                            builder: (context) {
+                              final narrow = MediaQuery.sizeOf(context).width < 500;
+                              return Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Departments',
+                                      style: TextStyle(
+                                        fontSize: narrow ? 20 : 28,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF333333),
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                    ),
                                   ),
-                                ),
-                              ),
-                              _buildUserInfo(),
-                              const SizedBox(width: 20),
-                              _buildBackButton(),
-                            ],
+                                  if (narrow) ...[
+                                    SchoolProfileHeader(apiService: ApiService(), compact: true),
+                                    const SizedBox(width: 8),
+                                    _buildBackButtonCompact(),
+                                    const SizedBox(width: 8),
+                                    _buildLogoutButtonCompact(),
+                                  ] else ...[
+                                    _buildUserInfo(),
+                                    const SizedBox(width: 20),
+                                    _buildBackButton(),
+                                  ],
+                                ],
+                              );
+                            },
                           ),
                         ),
                       ),
                     // Stats Overview (subjects count + total faculty from teachers) - same height as buses stat cards
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-                      child: GridView.count(
-                        crossAxisCount: 2,
-                        childAspectRatio: 2.5,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        crossAxisSpacing: 20,
-                        mainAxisSpacing: 20,
-                        children: [
-                          _StatCard(
-                            label: 'Total Subjects',
-                            value: '',
-                            icon: '🏢',
-                            color: const Color(0xFF667EEA),
-                          ),
-                          _StatCard(
-                            label: 'Total Faculty',
-                            value: '',
-                            icon: '👨‍🏫',
-                            color: Colors.green,
-                          ),
-                        ],
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final crossAxisCount = constraints.maxWidth < 600 ? 1 : 2;
+                          return GridView.count(
+                            crossAxisCount: crossAxisCount,
+                            childAspectRatio: 2.5,
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            crossAxisSpacing: 20,
+                            mainAxisSpacing: 20,
+                            children: [
+                              _StatCard(
+                                label: 'Total Subjects',
+                                value: '${_subjectToTeachers.length}',
+                                icon: '🏢',
+                                color: const Color(0xFF667EEA),
+                              ),
+                              _StatCard(
+                                label: 'Total Faculty',
+                                value: '$_totalTeacherCount',
+                                icon: '👨‍🏫',
+                                color: Colors.green,
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                     // Search bar only
@@ -668,23 +742,35 @@ class _StatCard extends StatelessWidget {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(icon, style: TextStyle(fontSize: 40, color: color)),
-            const SizedBox(height: 10),
-            Text(
-              label.toUpperCase(),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF666666),
-                fontSize: 12,
-                letterSpacing: 1,
-                fontWeight: FontWeight.w600,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(icon, style: TextStyle(fontSize: 40, color: color)),
+              if (value.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                label.toUpperCase(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFF666666),
+                  fontSize: 12,
+                  letterSpacing: 1,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1186,6 +1272,7 @@ class _DepartmentFormDialogState extends State<_DepartmentFormDialog> {
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

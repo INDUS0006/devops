@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:main_login/main.dart' as main_login;
 import 'main.dart' as app;
 import 'dashboard.dart';
 import 'fees.dart';
@@ -286,8 +287,9 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
   int get _totalStudents => _students.length;
   int get _activeStudents =>
       _students.where((s) => s.status == 'Active').length;
-  double get _avgAttendance =>
-      _students.fold(0.0, (sum, s) => sum + s.attendance) / _students.length;
+  double get _avgAttendance => _students.isEmpty
+      ? 0.0
+      : _students.fold(0.0, (sum, s) => sum + s.attendance) / _students.length;
   int get _totalClasses => _students.map((s) => s.studentClass).toSet().length;
 
   // Check if user has edit permissions (Financial users are read-only)
@@ -337,7 +339,10 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             borderRadius: BorderRadius.circular(20),
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820, maxHeight: 750),
+            constraints: BoxConstraints(
+              maxWidth: 820,
+              maxHeight: MediaQuery.of(context).size.height * 0.85,
+            ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(20),
               child: Container(
@@ -886,7 +891,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
                           const SizedBox(width: 15),
                           Expanded(
                             child: Text(
-                              'Students Management',
+                              'Students',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: isMobile ? 22 : 28,
@@ -898,11 +903,6 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
 
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Manage all students, their profiles, academic records, and attendance',
-                        style: TextStyle(color: Color(0xFF666666), fontSize: 16),
-                      ),
                     ],
                   ),
                 ),
@@ -910,6 +910,10 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
                   _buildUserInfo(),
                   const SizedBox(width: 20),
                   _buildBackButton(),
+                ] else ...[
+                  _buildBackButtonCompact(),
+                  const SizedBox(width: 8),
+                  _buildLogoutButtonCompact(),
                 ],
               ],
             ),
@@ -940,25 +944,25 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
                 children: [
                   _StatCard(
                     label: 'Total Students',
-                    value: '',
+                    value: '$_totalStudents',
                     icon: '👥',
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Active Students',
-                    value: '',
+                    value: '$_activeStudents',
                     icon: '📈',
                     color: Colors.green,
                   ),
                   _StatCard(
                     label: 'Avg Attendance',
-                    value: '',
+                    value: _avgAttendance.toStringAsFixed(1),
                     icon: '📅',
                     color: Colors.orange,
                   ),
                   _StatCard(
                     label: 'Total Classes',
-                    value: '',
+                    value: '$_totalClasses',
                     icon: '🏫',
                     color: Colors.blue,
                   ),
@@ -1193,8 +1197,10 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
               final cardWidth = 350.0;
               final spacing = 20.0;
               final availableWidth = constraints.maxWidth;
-              final crossAxisCount =
-                  ((availableWidth + spacing) / (cardWidth + spacing))
+              // Small screens (e.g. Android/iOS): one record per row
+              final crossAxisCount = availableWidth < 600
+                  ? 1
+                  : ((availableWidth + spacing) / (cardWidth + spacing))
                       .floor()
                       .clamp(1, 4);
               return Wrap(
@@ -1231,14 +1237,7 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
 
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ApiService().userRole == 'financial'
-              ? FeesManagementPage()
-              : DashboardPage(),
-        ),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -1265,6 +1264,66 @@ class _StudentsManagementPageState extends State<StudentsManagementPage> with Wi
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
       ),
     );
   }
@@ -1394,7 +1453,8 @@ class _StudentCardWithHoverState extends State<_StudentCardWithHover> {
               const SizedBox(height: 16),
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final itemWidth = (constraints.maxWidth - 10) / 2;
+                  final isNarrow = constraints.maxWidth < 400;
+                  final itemWidth = isNarrow ? constraints.maxWidth : (constraints.maxWidth - 10) / 2;
                   return Wrap(
                     spacing: 10,
                     runSpacing: 8,
@@ -1544,31 +1604,43 @@ class _StatCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       elevation: 5,
       shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(12.0),
+        padding: const EdgeInsets.all(10.0),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(icon, style: TextStyle(fontSize: 40, color: color)),
-            const SizedBox(height: 10),
-            Text(
-              label.toUpperCase(),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF666666),
-                fontSize: 12,
-                letterSpacing: 1,
-                fontWeight: FontWeight.w600,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(icon, style: TextStyle(fontSize: 32, color: color)),
+              if (value.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Text(
+                label.toUpperCase(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFF666666),
+                  fontSize: 11,
+                  letterSpacing: 0.8,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1689,8 +1761,9 @@ class _DetailCard extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 3),
               child: Text(
                 item,
-                maxLines: 3,
+                maxLines: 10,
                 overflow: TextOverflow.ellipsis,
+                softWrap: true,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,

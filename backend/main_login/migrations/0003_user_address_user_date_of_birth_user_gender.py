@@ -3,6 +3,28 @@
 from django.db import migrations, models
 
 
+def add_user_fields_if_missing(apps, schema_editor):
+    """Add address, date_of_birth, gender to users only if they don't exist (idempotent)."""
+    from django.db import connection
+    with connection.cursor() as cursor:
+        columns_to_add = [
+            ('address', 'ALTER TABLE users ADD COLUMN address TEXT NULL'),
+            ('date_of_birth', 'ALTER TABLE users ADD COLUMN date_of_birth DATE NULL'),
+            ('gender', 'ALTER TABLE users ADD COLUMN gender VARCHAR(20) NULL'),
+        ]
+        for col, sql in columns_to_add:
+            cursor.execute("""
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'users' AND column_name = %s
+            """, [col])
+            if not cursor.fetchone():
+                cursor.execute(sql)
+
+
+def noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,19 +32,5 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='user',
-            name='address',
-            field=models.TextField(blank=True, null=True),
-        ),
-        migrations.AddField(
-            model_name='user',
-            name='date_of_birth',
-            field=models.DateField(blank=True, null=True),
-        ),
-        migrations.AddField(
-            model_name='user',
-            name='gender',
-            field=models.CharField(blank=True, max_length=20, null=True),
-        ),
+        migrations.RunPython(add_user_fields_if_missing, noop_reverse),
     ]

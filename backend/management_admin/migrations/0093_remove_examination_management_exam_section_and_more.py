@@ -10,10 +10,10 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RemoveField(
-            model_name='examination_management',
-            name='Exam_Section',
-        ),
+        # migrations.RemoveField(
+        #     model_name='examination_management',
+        #     name='Exam_Section',
+        # ),
         migrations.RemoveField(
             model_name='student',
             name='achievements',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:main_login/main.dart' as main_login;
 import 'widgets/school_profile_header.dart';
 import 'package:flutter/services.dart';
 import 'dart:ui';
@@ -185,16 +186,20 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ApiService().userRole == 'financial'
-              ? FeesManagementPage()
-              : DashboardPage(),
-        ),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -221,6 +226,55 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
       ),
     );
   }
@@ -977,8 +1031,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                         _buildHeader(),
                         const SizedBox(height: 30),
 
-                        // Stats
-                        _buildStatsOverview(),
+                        // Stats (responsive: 2x2 grid on mobile, 4 in a row on desktop)
+                        _buildStatsOverview(context),
                         const SizedBox(height: 30),
 
                     // Form and Grid Area
@@ -1059,36 +1113,40 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
   }
 
   Widget _buildHeader() {
+    final narrow = MediaQuery.sizeOf(context).width < 500;
     return GlassContainer(
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 30),
+      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
       child: Row(
         children: [
-          const Expanded(
+          Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Admissions Management',
+                  'Admissions',
                   style: TextStyle(
-                    fontSize: 28,
+                    fontSize: narrow ? 20 : 28,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF333333),
+                    color: const Color(0xFF333333),
                   ),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  'Manage student admissions, applications, and enrollment',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Color(0xFF666666),
-                  ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                 ),
               ],
             ),
           ),
-          _buildUserInfo(),
-          const SizedBox(width: 20),
-          _buildBackButton(),
+          if (narrow) ...[
+            SchoolProfileHeader(apiService: ApiService(), compact: true),
+            const SizedBox(width: 8),
+            _buildBackButtonCompact(),
+            const SizedBox(width: 8),
+            _buildLogoutButtonCompact(),
+          ] else ...[
+            _buildUserInfo(),
+            const SizedBox(width: 20),
+            _buildBackButton(),
+          ],
         ],
       ),
     );
@@ -1226,30 +1284,59 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     );
   }
 
-  Widget _buildStatsOverview() {
+  Widget _buildStatsOverview(BuildContext context) {
+    final total = _allAdmissions.length;
     final pending = _allAdmissions.where((a) => a.status == 'Pending').length;
     final approved = _allAdmissions.where((a) => a.status == 'Approved').length;
     final enrolled = _allAdmissions.where((a) => a.status == 'Enrolled').length;
 
-    return Row(
-      children: [
-        
-        Expanded(
-          child: _buildStatCard("Total Applications", "", const Color(0xFF667EEA)),
-        ),
-        const SizedBox(width: 15),
-        Expanded(
-          child: _buildStatCard("Pending Review", "", Colors.orange),
-        ),
-        const SizedBox(width: 15),
-        Expanded(
-          child: _buildStatCard("Approved", "", Colors.green),
-        ),
-        const SizedBox(width: 15),
-        Expanded(
-          child: _buildStatCard("Enrolled", "", Colors.blue),
-        ),
-      ],
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isNarrow = screenWidth < 600;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth.isFinite ? constraints.maxWidth : screenWidth;
+        final useGrid = isNarrow || w < 600;
+
+        if (useGrid) {
+          // Mobile/tablet: 2x2 grid so all four cards have same height and width, no overflow
+          return GridView.count(
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.15,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              _buildStatCard("Total Applications", total.toString(), const Color(0xFF667EEA), compact: true),
+              _buildStatCard("Pending Review", pending.toString(), Colors.orange, compact: true),
+              _buildStatCard("Approved", approved.toString(), Colors.green, compact: true),
+              _buildStatCard("Enrolled", enrolled.toString(), Colors.blue, compact: true),
+            ],
+          );
+        }
+
+        // Desktop: four cards in one row
+        return Row(
+          children: [
+            Expanded(
+              child: _buildStatCard("Total Applications", total.toString(), const Color(0xFF667EEA)),
+            ),
+            const SizedBox(width: 15),
+            Expanded(
+              child: _buildStatCard("Pending Review", pending.toString(), Colors.orange),
+            ),
+            const SizedBox(width: 15),
+            Expanded(
+              child: _buildStatCard("Approved", approved.toString(), Colors.green),
+            ),
+            const SizedBox(width: 15),
+            Expanded(
+              child: _buildStatCard("Enrolled", enrolled.toString(), Colors.blue),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1270,27 +1357,28 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
 
   Widget _buildSearchFilterSection() {
     if (_isDisposed) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow = constraints.maxWidth < 600;
+        return Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: 15),
-          Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: TextField(
+              const SizedBox(height: 15),
+              if (isNarrow) ...[
+                TextField(
                   controller: _searchController,
                   decoration: InputDecoration(
                     hintText: 'Search applications...',
@@ -1305,10 +1393,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                     _filterAdmissions();
                   },
                 ),
-              ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: DropdownButtonFormField<String>(
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
                   decoration: InputDecoration(
                     hintText: 'All Status',
                     border: OutlineInputBorder(
@@ -1317,7 +1403,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                     filled: true,
                     fillColor: Colors.grey[50],
                   ),
-                  initialValue: _filterStatus.isEmpty ? null : _filterStatus,
+                  value: _filterStatus.isEmpty ? null : _filterStatus,
                   items: const [
                     DropdownMenuItem(value: '', child: Text('All Status')),
                     DropdownMenuItem(value: 'Pending', child: Text('Pending')),
@@ -1332,10 +1418,8 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                     _filterAdmissions();
                   },
                 ),
-              ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: DropdownButtonFormField<String>(
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
                   decoration: InputDecoration(
                     hintText: 'All Classes',
                     border: OutlineInputBorder(
@@ -1344,7 +1428,7 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                     filled: true,
                     fillColor: Colors.grey[50],
                   ),
-                  initialValue: _filterClass.isEmpty ? null : _filterClass,
+                  value: _filterClass.isEmpty ? null : _filterClass,
                   items: [
                     const DropdownMenuItem(value: '', child: Text('All Classes')),
                     ...['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12']
@@ -1360,11 +1444,87 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
                     _filterAdmissions();
                   },
                 ),
-              ),
+              ] else
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _searchController,
+                        decoration: InputDecoration(
+                          hintText: 'Search applications...',
+                          prefixIcon: const Icon(Icons.search),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          filled: true,
+                          fillColor: Colors.grey[50],
+                        ),
+                        onChanged: (value) {
+                          _filterAdmissions();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 15),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        decoration: InputDecoration(
+                          hintText: 'All Status',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          filled: true,
+                          fillColor: Colors.grey[50],
+                        ),
+                        value: _filterStatus.isEmpty ? null : _filterStatus,
+                        items: const [
+                          DropdownMenuItem(value: '', child: Text('All Status')),
+                          DropdownMenuItem(value: 'Pending', child: Text('Pending')),
+                          DropdownMenuItem(value: 'Approved', child: Text('Approved')),
+                          DropdownMenuItem(value: 'Rejected', child: Text('Rejected')),
+                          DropdownMenuItem(value: 'Enrolled', child: Text('Enrolled')),
+                        ],
+                        onChanged: (value) {
+                          setState(() {
+                            _filterStatus = value ?? '';
+                          });
+                          _filterAdmissions();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 15),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        decoration: InputDecoration(
+                          hintText: 'All Classes',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          filled: true,
+                          fillColor: Colors.grey[50],
+                        ),
+                        value: _filterClass.isEmpty ? null : _filterClass,
+                        items: [
+                          const DropdownMenuItem(value: '', child: Text('All Classes')),
+                          ...['Nursery', 'LKG', 'UKG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12']
+                              .map((c) => DropdownMenuItem(
+                                value: c,
+                                child: Text(c),
+                              )),
+                        ],
+                        onChanged: (value) {
+                          setState(() {
+                            _filterClass = value ?? '';
+                          });
+                          _filterAdmissions();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1440,9 +1600,12 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
     );
   }
 
-  Widget _buildStatCard(String label, String number, Color color) {
+  Widget _buildStatCard(String label, String number, Color color, {bool compact = false}) {
+    final padding = compact ? 12.0 : 20.0;
+    final numberSize = compact ? 24.0 : 32.0;
+    final labelSize = compact ? 12.0 : 14.0;
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.all(padding),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(10),
@@ -1457,25 +1620,28 @@ class _AdmissionsManagementPageState extends State<AdmissionsManagementPage> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
           if (number.isNotEmpty) ...[
             Text(
               number,
               style: TextStyle(
-                fontSize: 32,
+                fontSize: numberSize,
                 fontWeight: FontWeight.bold,
                 color: color,
               ),
             ),
-            const SizedBox(height: 8),
+            SizedBox(height: compact ? 4 : 8),
           ],
           Text(
             label,
-            style: const TextStyle(
-              fontSize: 14,
+            style: TextStyle(
+              fontSize: labelSize,
               color: Colors.grey,
             ),
             textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -1704,20 +1870,19 @@ class _AdmissionCard extends StatelessWidget {
             ],
           ),
           const Divider(height: 20, color: Color(0xFFEEEEEE)),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _DetailRow(label: "👤 Father Name", value: (admission.fatherName == null || admission.fatherName!.trim().isEmpty) ? '-' : admission.fatherName!),
-                _DetailRow(label: "👤 Mother Name", value: (admission.motherName == null || admission.motherName!.trim().isEmpty) ? '-' : admission.motherName!),
-                _DetailRow(label: "📚 Class", value: admission.applyingClass.isEmpty ? '-' : admission.applyingClass),
-                _DetailRow(label: "📋 Section", value: (admission.section == null || admission.section!.trim().isEmpty) ? '-' : admission.section!),
-                _DetailRow(label: "📅 DOB", value: DateFormat('MMM dd, yyyy').format(admission.dateOfBirth)),
-                _DetailRow(label: "🏷️ Category", value: admission.category.isEmpty ? '-' : admission.category),
-              ],
-            ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _DetailRow(label: "👤 Father Name", value: (admission.fatherName == null || admission.fatherName!.trim().isEmpty) ? '-' : admission.fatherName!),
+              _DetailRow(label: "👤 Mother Name", value: (admission.motherName == null || admission.motherName!.trim().isEmpty) ? '-' : admission.motherName!),
+              _DetailRow(label: "📚 Class", value: admission.applyingClass.isEmpty ? '-' : admission.applyingClass),
+              _DetailRow(label: "📋 Section", value: (admission.section == null || admission.section!.trim().isEmpty) ? '-' : admission.section!),
+              _DetailRow(label: "📅 DOB", value: DateFormat('MMM dd, yyyy').format(admission.dateOfBirth)),
+              _DetailRow(label: "🏷️ Category", value: admission.category.isEmpty ? '-' : admission.category),
+            ],
           ),
-           Row(
+          Row(
              mainAxisAlignment: MainAxisAlignment.end,
              children: [
                InkWell(

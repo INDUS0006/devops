@@ -446,6 +446,7 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
     return SingleChildScrollView(
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -492,13 +493,19 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                     controller: _capacityController,
                     decoration: const InputDecoration(
                       labelText: 'Capacity *',
+                      hintText: 'e.g., 99',
                       border: OutlineInputBorder(),
                     ),
                     keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(2),
+                    ],
                     validator: (v) {
                       if (v?.isEmpty ?? true) return 'Required';
                       final n = int.tryParse(v!);
                       if (n == null || n <= 0) return 'Enter a valid number';
+                      if (n > 99) return 'Capacity must be 1–99 (2 digits)';
                       return null;
                     },
                   ),
@@ -533,7 +540,12 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                     ),
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: [CapitalizeWordsInputFormatter()],
-                    validator: (v) => v?.isEmpty ?? true ? 'Required' : null,
+                    validator: (v) {
+                      if (v?.isEmpty ?? true) return 'Required';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -544,11 +556,15 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                       labelText: 'Driver Phone',
                       border: OutlineInputBorder(),
                     ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(10),
+                    ],
                     validator: (v) {
-                      if (v != null && v.isNotEmpty) {
-                        if (!RegExp(r'^\d{10}$').hasMatch(v)) {
-                          return 'Enter a valid 10-digit phone number';
-                        }
+                      if (v == null || v.isEmpty) return null;
+                      final digits = v.replaceAll(RegExp(r'[\s\-+]'), '').replaceAll('91', '');
+                      if (digits.length != 10 || !RegExp(r'^\d+$').hasMatch(digits)) {
+                        return 'Phone number must be exactly 10 digits.';
                       }
                       return null;
                     },
@@ -617,7 +633,12 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
               ),
               textCapitalization: TextCapitalization.words,
               inputFormatters: [CapitalizeWordsInputFormatter()],
-              validator: (v) => v?.isEmpty ?? true ? 'Required' : null,
+              validator: (v) {
+                if (v?.isEmpty ?? true) return 'Required';
+                final fc = validateFirstLetterCapital(v);
+                if (fc != null) return fc;
+                return null;
+              },
             ),
             const SizedBox(height: 16),
             Row(
@@ -649,7 +670,12 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                     ),
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: [CapitalizeWordsInputFormatter()],
-                    validator: (v) => v?.isEmpty ?? true ? 'Required' : null,
+                    validator: (v) {
+                      if (v?.isEmpty ?? true) return 'Required';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -662,7 +688,12 @@ class _UnifiedBusFormDialogState extends State<UnifiedBusFormDialog> {
                     ),
                     textCapitalization: TextCapitalization.words,
                     inputFormatters: [CapitalizeWordsInputFormatter()],
-                    validator: (v) => v?.isEmpty ?? true ? 'Required' : null,
+                    validator: (v) {
+                      if (v?.isEmpty ?? true) return 'Required';
+                      final fc = validateFirstLetterCapital(v);
+                      if (fc != null) return fc;
+                      return null;
+                    },
                   ),
                 ),
               ],

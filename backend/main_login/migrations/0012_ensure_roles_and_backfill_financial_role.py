@@ -1,12 +1,19 @@
 # Ensure all 6 roles exist and backfill role_id for users in financial_details
 
-from django.db import migrations
+from django.db import migrations, connection
 
 
 def ensure_roles_and_backfill(apps, schema_editor):
     Role = apps.get_model('main_login', 'Role')
     User = apps.get_model('main_login', 'User')
     FinancialDetails = apps.get_model('main_login', 'FinancialDetails')
+    
+    # Ensure roles table sequence is ahead of any existing id (avoids duplicate key on id)
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            SELECT setval(pg_get_serial_sequence('roles', 'id'),
+                COALESCE((SELECT MAX(id) FROM roles), 1))
+        """)
     
     # Fixed role names (order: 1=super_admin, 2=management_admin, 3=teacher, 4=student_parent, 5=financial, 6=driver)
     role_specs = [
@@ -18,10 +25,8 @@ def ensure_roles_and_backfill(apps, schema_editor):
         ('driver_bus', 'Driver/Bus Staff'),
     ]
     for name, description in role_specs:
-        Role.objects.get_or_create(
-            name=name,
-            defaults={'description': description}
-        )
+        if not Role.objects.filter(name=name).exists():
+            Role.objects.create(name=name, description=description)
     
     # Backfill role_id for users whose email is in financial_details but role_id is null
     financial_role = Role.objects.filter(name='financial').first()

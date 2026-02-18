@@ -2469,17 +2469,18 @@ class _StatsOverview extends StatelessWidget {
       collectionRate = (totalPaid / totalFees) * 100;
     }
 
+    final formatter = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
     final stats = [
-      _StatCard(icon: Icons.account_balance_wallet, iconColor: Colors.amber, label: 'Total Fees', value: '', valueColor: Colors.black87),
-      _StatCard(icon: Icons.check_circle, iconColor: Colors.green, label: 'Paid', value: '', valueColor: Colors.green),
-      _StatCard(icon: Icons.pending, iconColor: Colors.red, label: 'Pending', value: '', valueColor: Colors.red),
-      _StatCard(icon: Icons.bar_chart, iconColor: Colors.blue, label: 'Collection Rate', value: '', valueColor: Colors.blue),
+      _StatCard(icon: Icons.account_balance_wallet, iconColor: Colors.amber, label: 'Total Fees', value: formatter.format(totalFees), valueColor: Colors.black87),
+      _StatCard(icon: Icons.check_circle, iconColor: Colors.green, label: 'Paid', value: formatter.format(totalPaid), valueColor: Colors.green),
+      _StatCard(icon: Icons.pending, iconColor: Colors.red, label: 'Pending', value: formatter.format(totalPending), valueColor: Colors.red),
+      _StatCard(icon: Icons.bar_chart, iconColor: Colors.blue, label: 'Collection Rate', value: '${collectionRate.toStringAsFixed(1)}%', valueColor: Colors.blue),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
-        final crossAxisCount = w < 400 ? 1 : w < 700 ? 2 : w < 1000 ? 3 : 4;
-        final childAspectRatio = crossAxisCount == 1 ? 2.2 : (w < 500 ? 1.4 : 1.5);
+        final crossAxisCount = w < 400 ? 1 : w < 600 ? 2 : w < 900 ? 3 : 4;
+        final childAspectRatio = w < 400 ? 2.2 : w < 600 ? 1.5 : 1.35;
         return Container(
           padding: EdgeInsets.symmetric(horizontal: w < 400 ? 12 : 20, vertical: 16),
           decoration: BoxDecoration(
@@ -3122,6 +3123,24 @@ class _HeaderState extends State<_Header> {
                         return;
                       }
 
+                      if (oldPasswordController.text == newPasswordController.text) {
+                        if (!mounted) return;
+                        showDialog(
+                          context: sbContext,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Validation Error'),
+                            content: const Text('New password must be different from current password.'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx),
+                                child: const Text('OK'),
+                              ),
+                            ],
+                          ),
+                        );
+                        return;
+                      }
+
                       setDialogState(() => isLoading = true);
 
                       final authService = AuthService();
@@ -3281,82 +3300,108 @@ class _HeaderState extends State<_Header> {
           ),
         ],
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
+      child: Builder(
+        builder: (context) {
+          final narrow = MediaQuery.sizeOf(context).width < 500;
+          return Row(
             children: [
               if (widget.showMenuButton)
                 IconButton(
                   onPressed: widget.onMenuTap,
                   icon: const Icon(Icons.menu, color: Colors.black87),
                 ),
-              const Text(
-                '💰 Fees Management',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black87,
-                ),
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              SchoolProfileHeader(apiService: ApiService()),
-              const SizedBox(width: 15),
-
-              // Logout button
-              const SizedBox(width: 15),
-              ElevatedButton(
-                onPressed: widget.onLogout,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFDC3545), // Red
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+              Expanded(
+                child: Text(
+                  'Fees',
+                  style: TextStyle(
+                    fontSize: narrow ? 20 : 28,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
                   ),
-                  elevation: 2, // Subtle shadow
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.logout, color: Colors.white),
-                    SizedBox(width: 8),
-                    Text('Logout'),
-                  ],
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                 ),
               ),
-              const SizedBox(width: 15),
-              
-              // Conditional: Profile for Financial Users, Back Button for others
-              if (isFinancial)
-                _buildUserProfile()
-              else
-                ElevatedButton(
-                  onPressed: widget.onBackToDashboard,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF6C757D), // Dark gray
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (narrow)
+                    SchoolProfileHeader(apiService: ApiService(), compact: true)
+                  else
+                    SchoolProfileHeader(apiService: ApiService()),
+                  if (narrow) const SizedBox(width: 4),
+                  if (narrow) ...[
+                    IconButton(
+                      onPressed: widget.onLogout,
+                      icon: const Icon(Icons.logout, color: Color(0xFFDC3545)),
+                      tooltip: 'Logout',
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFFDC3545).withValues(alpha: 0.15),
+                      ),
                     ),
-                    elevation: 2, // Subtle shadow
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.arrow_back, color: Colors.white),
-                      SizedBox(width: 8),
-                      Text('Back to Dashboard'),
+                    if (!isFinancial) ...[
+                      const SizedBox(width: 4),
+                      IconButton(
+                        onPressed: widget.onBackToDashboard,
+                        icon: const Icon(Icons.arrow_back),
+                        tooltip: 'Back to Dashboard',
+                        style: IconButton.styleFrom(
+                          backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+                        ),
+                      ),
                     ],
-                  ),
-                ),
+                  ] else ...[
+                    const SizedBox(width: 15),
+                    ElevatedButton(
+                      onPressed: widget.onLogout,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFDC3545),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        elevation: 2,
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.logout, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text('Logout'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 15),
+                    if (isFinancial)
+                      _buildUserProfile()
+                    else
+                      ElevatedButton(
+                        onPressed: widget.onBackToDashboard,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF6C757D),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          elevation: 2,
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.arrow_back, color: Colors.white),
+                            SizedBox(width: 8),
+                            Text('Back to Dashboard'),
+                          ],
+                        ),
+                      ),
+                  ],
+                ],
+              ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }
@@ -3502,6 +3547,7 @@ class _AddFeeSection extends StatelessWidget {
       ),
       child: Form(
         key: formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -4102,45 +4148,88 @@ class _SearchFilterSection extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: searchController,
-                  decoration: InputDecoration(
-                    hintText: 'Search by name or student ID...',
-                    prefixIcon: const Icon(Icons.search),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 500;
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: searchController,
+                      decoration: InputDecoration(
+                        hintText: 'Search by name or student ID...',
+                        prefixIcon: const Icon(Icons.search),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      textCapitalization: TextCapitalization.words,
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        final query = searchController.text.trim();
+                        if (query.isNotEmpty) {
+                          onSearchChanged(query);
+                        } else {
+                          onSearchChanged('');
+                        }
+                      },
+                      icon: const Icon(Icons.search),
+                      label: const Text('Search'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF667EEA),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: searchController,
+                      decoration: InputDecoration(
+                        hintText: 'Search by name or student ID...',
+                        prefixIcon: const Icon(Icons.search),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      textCapitalization: TextCapitalization.words,
                     ),
                   ),
-                  textCapitalization: TextCapitalization.words,
-                ),
-              ),
-              const SizedBox(width: 12),
-              ElevatedButton.icon(
-                onPressed: () {
-                  final query = searchController.text.trim();
-                  if (query.isNotEmpty) {
-                    onSearchChanged(query);
-                  } else {
-                    // Clear search and show all records
-                    onSearchChanged('');
-                  }
-                },
-                icon: const Icon(Icons.search),
-                label: const Text('Search'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF667EEA),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                  const SizedBox(width: 12),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      final query = searchController.text.trim();
+                      if (query.isNotEmpty) {
+                        onSearchChanged(query);
+                      } else {
+                        onSearchChanged('');
+                      }
+                    },
+                    icon: const Icon(Icons.search),
+                    label: const Text('Search'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF667EEA),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
+                ],
+              );
+            },
           ),
           const SizedBox(height: 15),
           Row(
@@ -4309,9 +4398,9 @@ class _StudentFeeDetailCard extends StatelessWidget {
     final paymentStatus = summaryData['payment_status'] as String;
     final statusColor = _getPaymentStatusColor(paymentStatus);
 
+    final maxH = MediaQuery.of(context).size.height * 0.85;
     return Container(
-      // Fixed height container - top bar fixed, content scrollable
-      height: MediaQuery.of(context).size.height * 0.85, // Fixed height - increased for more space
+      constraints: BoxConstraints(maxHeight: maxH),
       margin: const EdgeInsets.symmetric(horizontal: 0, vertical: 0),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -4326,9 +4415,9 @@ class _StudentFeeDetailCard extends StatelessWidget {
         ],
       ),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Fixed Student Header Section (not scrollable)
           _StudentHeaderSection(
             student: student,
             paymentStatus: paymentStatus,
@@ -4393,60 +4482,67 @@ class _StudentHeaderSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                student['student_name'] ?? 'Unknown',
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 500;
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _InfoChip(
-                    icon: Icons.badge,
-                    label: 'ID: ${student['student_id'] ?? 'N/A'}',
+                  Text(
+                    student['student_name'] ?? 'Unknown',
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  _InfoChip(
-                    icon: Icons.class_,
-                    label: 'Class: ${student['applying_class'] ?? 'N/A'}',
-                  ),
-                  const SizedBox(width: 8),
-                  _InfoChip(
-                    icon: Icons.grade,
-                    label: 'Section: ${student['section'] ?? 'N/A'}',
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _InfoChip(
+                        icon: Icons.badge,
+                        label: 'ID: ${student['student_id'] ?? 'N/A'}',
+                      ),
+                      _InfoChip(
+                        icon: Icons.class_,
+                        label: 'Class: ${student['applying_class'] ?? 'N/A'}',
+                      ),
+                      _InfoChip(
+                        icon: Icons.grade,
+                        label: 'Section: ${student['section'] ?? 'N/A'}',
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: statusColor,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            paymentStatus,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
             ),
-          ),
-        ),
-      ],
+            if (!narrow) const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: statusColor,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                paymentStatus,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -4533,44 +4629,99 @@ class _SummaryBoxesSection extends StatelessWidget {
     final totalPaid = parseAmount(summary['total_paid']);
     final totalDue = parseAmount(summary['total_due']);
 
-    return Row(
-      children: [
-        Expanded(
-          child: _SummaryBox(
-            label: 'Total Payable',
-            value: formatter.format(totalPayable),
-            color: Colors.green,
-            icon: Icons.account_balance_wallet,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _SummaryBox(
-            label: 'Total Paid',
-            value: formatter.format(totalPaid),
-            color: Colors.green,
-            icon: Icons.check_circle,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _SummaryBox(
-            label: 'Due',
-            value: formatter.format(totalDue),
-            color: Colors.orange,
-            icon: Icons.pending,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _SummaryBox(
-            label: 'Next Due Date',
-            value: nextDueDate,
-            color: Colors.blue,
-            icon: Icons.calendar_today,
-          ),
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        if (w < 600) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _SummaryBox(
+                      label: 'Total Payable',
+                      value: formatter.format(totalPayable),
+                      color: Colors.green,
+                      icon: Icons.account_balance_wallet,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _SummaryBox(
+                      label: 'Total Paid',
+                      value: formatter.format(totalPaid),
+                      color: Colors.green,
+                      icon: Icons.check_circle,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _SummaryBox(
+                      label: 'Due',
+                      value: formatter.format(totalDue),
+                      color: Colors.orange,
+                      icon: Icons.pending,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _SummaryBox(
+                      label: 'Next Due Date',
+                      value: nextDueDate,
+                      color: Colors.blue,
+                      icon: Icons.calendar_today,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(
+              child: _SummaryBox(
+                label: 'Total Payable',
+                value: formatter.format(totalPayable),
+                color: Colors.green,
+                icon: Icons.account_balance_wallet,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _SummaryBox(
+                label: 'Total Paid',
+                value: formatter.format(totalPaid),
+                color: Colors.green,
+                icon: Icons.check_circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _SummaryBox(
+                label: 'Due',
+                value: formatter.format(totalDue),
+                color: Colors.orange,
+                icon: Icons.pending,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _SummaryBox(
+                label: 'Next Due Date',
+                value: nextDueDate,
+                color: Colors.blue,
+                icon: Icons.calendar_today,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -10,6 +10,7 @@ import 'package:core/api/endpoints.dart';
 import 'package:core/utils/validation_errors.dart';
 import 'dashboard.dart';
 import 'fees.dart';
+import 'widgets/management_sidebar.dart';
 
 // Blood group options
 const List<String> bloodGroupOptions = [
@@ -32,6 +33,7 @@ class AddTeacherPage extends StatefulWidget {
 
 class _AddTeacherPageState extends State<AddTeacherPage> {
   final _formKey = GlobalKey<FormState>();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   final _employeeNoController = TextEditingController();
   final _firstNameController = TextEditingController();
@@ -420,136 +422,14 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final isCompact = size.width < 768;
+    final showSidebar = size.width >= 1100;
     final gradient = const LinearGradient(
       colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
     );
-    return Scaffold(
-      body: Row(
-        children: [
-          // Sidebar
-          Container(
-            width: 280,
-            decoration: BoxDecoration(
-              gradient: gradient,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(2, 0),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                children: [
-                  Container(
-                    margin: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        width: 1.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.asset(
-                        'packages/management_org/assets/Vidyarambh.png',
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.high,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            height: 120,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.school,
-                              size: 56,
-                              color: Color(0xFF667EEA),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      children: [
-                        _NavItem(
-                          icon: '📊',
-                          title: 'Overview',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/dashboard'),
-                        ),
-                        _NavItem(
-                          icon: '👨‍🏫',
-                          title: 'Teachers',
-                          isActive: true,
-                        ),
-                        _NavItem(
-                          icon: '👥',
-                          title: 'Students',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/students'),
-                        ),
-                        _NavItem(
-                          icon: '🚌',
-                          title: 'Buses',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/buses'),
-                        ),
-                        _NavItem(
-                          icon: '🎯',
-                          title: 'Activities',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/activities'),
-                        ),
-                        _NavItem(
-                          icon: '📅',
-                          title: 'Events',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/events'),
-                        ),
-                        _NavItem(
-                          icon: '📆',
-                          title: 'Calendar',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/calendar'),
-                        ),
-                        _NavItem(
-                          icon: '🔔',
-                          title: 'Notifications',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/notifications'),
-                        ),
-                        _NavItem(
-                          icon: '🛣️',
-                          title: 'Bus Routes',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/bus-routes'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          // Main Content
-          Expanded(
-            child: Container(
+
+    final mainContent = Container(
               color: const Color(0xFFF5F6FA),
               child: SafeArea(
                 child: SingleChildScrollView(
@@ -571,6 +451,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (!showSidebar) _buildMobileBar(context),
                           _buildHeader(),
                           Align(
                             alignment: Alignment.centerRight,
@@ -605,6 +486,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                             padding: EdgeInsets.all(isCompact ? 20 : 40),
                             child: Form(
                               key: _formKey,
+                              autovalidateMode: AutovalidateMode.onUserInteraction,
                               child: Column(
                                 children: [
                             if (_showSuccess)
@@ -764,7 +646,13 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           decoration: _inputDecoration(
                                             hint: 'Enter qualification (e.g., B.Ed, M.Sc)',
                                           ),
-                                          validator: (value) => _validateRequiredMinLength(value, 2, 'Qualification'),
+                                          validator: (value) {
+                                            final err = _validateRequiredMinLength(value, 2, 'Qualification');
+                                            if (err != null) return err;
+                                            final fc = validateFirstLetterCapital(value);
+                                            if (fc != null) return fc;
+                                            return null;
+                                          },
                                         ),
                                       ),
                                     ),
@@ -833,6 +721,8 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                             if (value == null || value.trim().isEmpty) {
                                               return 'Please enter a department';
                                             }
+                                            final fc = validateFirstLetterCapital(value);
+                                            if (fc != null) return fc;
                                             return null;
                                           },
                                         ),
@@ -857,7 +747,8 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                                 padding: const EdgeInsets.only(top: 10),
                                                 child: Row(
                                                   children: [
-                                                    Expanded(
+                                                    SizedBox(
+                                                      width: (constraints.maxWidth - 20) / 2,
                                                       child: DropdownButtonFormField<String>(
                                                         value: _classTeacherClass,
                                                         decoration: _inputDecoration(hint: 'Select Class'),
@@ -879,7 +770,8 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                                       ),
                                                     ),
                                                     const SizedBox(width: 20),
-                                                    Expanded(
+                                                    SizedBox(
+                                                      width: (constraints.maxWidth - 20) / 2,
                                                       child: TextFormField(
                                                         controller: _classTeacherSectionController,
                                                         textCapitalization: TextCapitalization.none,
@@ -907,6 +799,10 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                         child: TextFormField(
                                           controller: _mobileNoController,
                                           keyboardType: TextInputType.phone,
+                                          inputFormatters: [
+                                            FilteringTextInputFormatter.digitsOnly,
+                                            LengthLimitingTextInputFormatter(10),
+                                          ],
                                           decoration: _inputDecoration(
                                             hint: 'Enter 10-digit mobile number',
                                             prefixText: '+91 ',
@@ -927,7 +823,6 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           keyboardType: TextInputType.emailAddress,
                                           decoration: _inputDecoration(
                                             hint: 'Enter email address',
-                                            helperText: 'e.g., name@example.com',
                                             errorText: _formFieldErrors['email']?.isNotEmpty == true ? _formFieldErrors['email'] : null,
                                           ),
                                           validator: _validateEmail,
@@ -947,7 +842,13 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           decoration: _inputDecoration(
                                             hint: 'Enter complete address',
                                           ),
-                                          validator: (value) => _validateRequiredMinLength(value, 10, 'Address'),
+                                          validator: (value) {
+                                            final err = _validateRequiredMinLength(value, 10, 'Address');
+                                            if (err != null) return err;
+                                            final fc = validateFirstLetterCapital(value);
+                                            if (fc != null) return fc;
+                                            return null;
+                                          },
                                         ),
                                       ),
                                     ),
@@ -992,7 +893,13 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                           decoration: _inputDecoration(
                                             hint: 'Enter subject specialization details',
                                           ),
-                                          validator: (value) => _validateMinLength(value, 5),
+                                          validator: (value) {
+                                            final err = _validateMinLength(value, 5);
+                                            if (err != null) return err;
+                                            final fc = validateFirstLetterCapital(value);
+                                            if (fc != null) return fc;
+                                            return null;
+                                          },
                                         ),
                                       ),
                                     ),
@@ -1005,6 +912,10 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
                                         child: TextFormField(
                                           controller: _emergencyContactController,
                                           keyboardType: TextInputType.phone,
+                                          inputFormatters: [
+                                            FilteringTextInputFormatter.digitsOnly,
+                                            LengthLimitingTextInputFormatter(10),
+                                          ],
                                           decoration: _inputDecoration(
                                             hint: 'Enter 10-digit emergency contact',
                                             prefixText: '+91 ',
@@ -1060,13 +971,50 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
             ),
           ),
         ),
+      );
+    return showSidebar
+        ? Scaffold(
+            body: Row(
+              children: [
+                ManagementSidebar(gradient: gradient, activeRoute: '/teachers'),
+                Expanded(child: mainContent),
+              ],
+            ),
+          )
+        : Scaffold(
+            key: _scaffoldKey,
+            drawer: Drawer(
+              child: SizedBox(
+                width: 280,
+                child: ManagementSidebar(gradient: gradient, activeRoute: '/teachers'),
+              ),
+            ),
+            body: SizedBox.expand(child: mainContent),
+          );
+  }
+
+  Widget _buildMobileBar(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.menu),
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            tooltip: 'Menu',
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Add New Teacher',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
-    ),
-    ],
-     ),
     );
-}
-}
+  }
+
   Widget _buildHeader() {
     return Container(
       width: double.infinity,
@@ -1088,15 +1036,6 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
               color: Colors.white,
               fontSize: 28,
               fontWeight: FontWeight.w700,
-            ),
-          ),
-          SizedBox(height: 8),
-          Text(
-            'Fill in the details below to add a new teacher to the system',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 16,
             ),
           ),
         ],
@@ -1130,6 +1069,8 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
     if (!RegExp(r'^[a-zA-Z\s]+$').hasMatch(value.trim())) {
       return 'Name must contain only alphabets and spaces';
     }
+    final fc = validateFirstLetterCapital(value);
+    if (fc != null) return fc;
     return null;
   }
 
@@ -1142,7 +1083,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
     
     // Must be exactly 10 digits
     if (!RegExp(r'^\d{10}$').hasMatch(phone)) {
-      return 'Phone number must be 10 digits';
+      return 'Phone number must be exactly 10 digits.';
     }
     
     // Must start with 6, 7, 8, or 9
@@ -1254,7 +1195,7 @@ class _AddTeacherPageState extends State<AddTeacherPage> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     );
   }
-
+}
 
 class _LabeledField extends StatelessWidget {
   final String label;
@@ -1503,49 +1444,4 @@ class TeacherPreviewData {
     required this.qualification,
     required this.subjectSpecialization,
   });
-}
-
-class _NavItem extends StatelessWidget {
-  final String icon;
-  final String title;
-  final VoidCallback? onTap;
-  final bool isActive;
-
-  const _NavItem({
-    required this.icon,
-    required this.title,
-    this.onTap,
-    this.isActive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: isActive
-            ? Colors.white.withValues(alpha: 0.3)
-            : Colors.white.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        leading: Text(
-          icon,
-          style: const TextStyle(fontSize: 18),
-        ),
-        title: Text(
-          title,
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-            fontSize: 14,
-          ),
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        onTap: onTap,
-      ),
-    );
-  }
 }

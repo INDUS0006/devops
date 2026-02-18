@@ -1133,6 +1133,7 @@ class _EnterResultsScreenState extends State<EnterResultsScreen> {
       ),
       child: Form(
         key: _setupFormKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

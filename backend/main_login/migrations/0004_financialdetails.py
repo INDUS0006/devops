@@ -4,33 +4,46 @@ from django.db import migrations, models
 import uuid
 
 
+def create_financial_details_if_missing(apps, schema_editor):
+    """Create financial_details table only if it does not exist (idempotent)."""
+    from django.db import connection
+    with connection.cursor() as cursor:
+        # PostgreSQL: CREATE TABLE IF NOT EXISTS avoids DuplicateTable when table exists (e.g. from 0001)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS financial_details (
+                financial_id UUID NOT NULL PRIMARY KEY,
+                email VARCHAR(254) NOT NULL UNIQUE,
+                password VARCHAR(255) NOT NULL,
+                full_name VARCHAR(300) NOT NULL,
+                phone VARCHAR(20) NOT NULL,
+                address TEXT NOT NULL,
+                date_of_birth DATE NULL,
+                gender VARCHAR(20) NULL,
+                school_id VARCHAR(100) NOT NULL,
+                is_active BOOLEAN NOT NULL DEFAULT true,
+                created_at TIMESTAMPTZ NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL
+            )
+        """)
+        # Create index only if it doesn't exist (avoid duplicate index error)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS financial_details_school_id_idx
+            ON financial_details (school_id)
+        """)
+
+
+def noop_reverse(apps, schema_editor):
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
         ('main_login', '0003_user_address_user_date_of_birth_user_gender'),
     ]
 
+    # Only RunPython: no CreateModel so DB never runs create_model (table may exist from 0001).
+    # FinancialDetails is already in project state from 0001_initial.
     operations = [
-        migrations.CreateModel(
-            name='FinancialDetails',
-            fields=[
-                ('financial_id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('email', models.EmailField(max_length=254, unique=True)),
-                ('password', models.CharField(help_text='Hashed password', max_length=255)),
-                ('full_name', models.CharField(max_length=300)),
-                ('phone', models.CharField(max_length=20)),
-                ('address', models.TextField()),
-                ('date_of_birth', models.DateField(blank=True, null=True)),
-                ('gender', models.CharField(blank=True, max_length=20, null=True)),
-                ('school_id', models.CharField(db_index=True, max_length=100)),
-                ('is_active', models.BooleanField(default=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-            ],
-            options={
-                'verbose_name': 'Financial Detail',
-                'verbose_name_plural': 'Financial Details',
-                'db_table': 'financial_details',
-            },
-        ),
+        migrations.RunPython(create_financial_details_if_missing, noop_reverse),
     ]

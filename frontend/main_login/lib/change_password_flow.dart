@@ -72,6 +72,10 @@ class _ChangePasswordFlowState extends State<ChangePasswordFlow> {
       _showError('Password must be at least 6 characters');
       return;
     }
+    if (_currentPasswordController.text == _newPasswordController.text) {
+      _showError('New password must be different from current password.');
+      return;
+    }
 
     setState(() => _isProcessing = true);
 

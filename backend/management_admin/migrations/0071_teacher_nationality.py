@@ -10,9 +10,14 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='teacher',
-            name='nationality',
-            field=models.CharField(blank=True, help_text='Nationality', max_length=100, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='teacher',
+                    name='nationality',
+                    field=models.CharField(blank=True, help_text='Nationality', max_length=100, null=True),
+                ),
+            ],
+            database_operations=[],
         ),
     ]

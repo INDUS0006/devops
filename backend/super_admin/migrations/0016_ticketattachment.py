@@ -12,19 +12,24 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.CreateModel(
-            name='TicketAttachment',
-            fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('file', models.FileField(upload_to='support_attachments/')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('ticket', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='attachments', to='super_admin.supportticket')),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.CreateModel(
+                    name='TicketAttachment',
+                    fields=[
+                        ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                        ('file', models.FileField(upload_to='support_attachments/')),
+                        ('created_at', models.DateTimeField(auto_now_add=True)),
+                        ('ticket', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='attachments', to='super_admin.supportticket')),
+                    ],
+                    options={
+                        'verbose_name': 'Ticket Attachment',
+                        'verbose_name_plural': 'Ticket Attachments',
+                        'db_table': 'support_ticket_attachments',
+                        'ordering': ['created_at'],
+                    },
+                ),
             ],
-            options={
-                'verbose_name': 'Ticket Attachment',
-                'verbose_name_plural': 'Ticket Attachments',
-                'db_table': 'support_ticket_attachments',
-                'ordering': ['created_at'],
-            },
+            database_operations=[],
         ),
     ]

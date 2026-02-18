@@ -3,6 +3,27 @@
 from django.db import migrations, models
 
 
+def add_reset_otp_if_missing(apps, schema_editor):
+    """Add reset_otp column only if it does not already exist (idempotent)."""
+    from django.db import connection
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'users' AND column_name = 'reset_otp'
+        """)
+        if cursor.fetchone():
+            return  # Column already exists, skip
+        cursor.execute("""
+            ALTER TABLE users
+            ADD COLUMN reset_otp VARCHAR(6) NULL;
+        """)
+
+
+def noop_reverse(apps, schema_editor):
+    """Reverse is a no-op for idempotent add (column may have been created by 0001_initial)."""
+    pass
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -10,9 +31,5 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='user',
-            name='reset_otp',
-            field=models.CharField(blank=True, help_text='OTP for password reset', max_length=6, null=True),
-        ),
+        migrations.RunPython(add_reset_otp_if_missing, noop_reverse),
     ]

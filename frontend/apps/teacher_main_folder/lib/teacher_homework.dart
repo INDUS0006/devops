@@ -558,6 +558,7 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
       child: SingleChildScrollView(
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -571,6 +572,7 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
               TextFormField(
                 controller: _titleController,
                 textCapitalization: TextCapitalization.words,
+                inputFormatters: [CapitalizeWordsInputFormatter()],
                 decoration: InputDecoration(
                   label: RichText(
                     text: const TextSpan(
@@ -586,7 +588,12 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
                   ),
                   border: const OutlineInputBorder(),
                 ),
-                validator: (v) => v!.isEmpty ? 'Enter title' : null,
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'This field is required';
+                  final fc = validateFirstLetterCapital(v);
+                  if (fc != null) return fc;
+                  return null;
+                },
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -608,7 +615,12 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
                   ),
                   border: const OutlineInputBorder(),
                 ),
-                validator: (v) => v!.isEmpty ? 'Enter subject' : null,
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'This field is required';
+                  final fc = validateFirstLetterCapital(v);
+                  if (fc != null) return fc;
+                  return null;
+                },
               ),
               const SizedBox(height: 12),
               // --- Class & Section Selection ---
@@ -642,7 +654,7 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
                            _updateSelectedClassId();
                          });
                       },
-                      validator: (v) => v == null ? 'Select Class' : null,
+                      validator: (v) => v == null ? 'This field is required' : null,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -670,7 +682,7 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
                       onChanged: (_) {
                         setState(() => _updateSelectedClassId());
                       },
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Select Section' : null,
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'This field is required' : null,
                     ),
                   ),
                 ],
@@ -680,6 +692,7 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
               TextFormField(
                 controller: _descriptionController,
                 textCapitalization: TextCapitalization.sentences,
+                inputFormatters: [CapitalizeFirstLetterFormatter()],
                 maxLines: 3,
                 decoration: InputDecoration(
                   label: RichText(
@@ -696,7 +709,12 @@ class _HomeworkFormDialogState extends State<HomeworkFormDialog> {
                   ),
                   border: const OutlineInputBorder(),
                 ),
-                validator: (v) => v!.isEmpty ? 'Enter description' : null,
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'This field is required';
+                  final fc = validateFirstLetterCapital(v);
+                  if (fc != null) return fc;
+                  return null;
+                },
               ),
               const SizedBox(height: 12),
               Row(

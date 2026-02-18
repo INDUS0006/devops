@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
+import 'package:flutter/services.dart';
 import 'dashboard.dart';
+import 'widgets/management_sidebar.dart';
 
 class EditEventPage extends StatefulWidget {
   final int? eventId;
@@ -14,6 +17,7 @@ class EditEventPage extends StatefulWidget {
 
 class _EditEventPageState extends State<EditEventPage> {
   final _formKey = GlobalKey<FormState>();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _nameController = TextEditingController();
   final _locationController = TextEditingController();
   final _organizerController = TextEditingController();
@@ -305,164 +309,42 @@ class _EditEventPageState extends State<EditEventPage> {
 
     final size = MediaQuery.of(context).size;
     final isCompact = size.width < 768; // Matching add_teacher breakpoint
+    final showSidebar = size.width >= 1100;
     final gradient = const LinearGradient(
       colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
     );
 
-    return Scaffold(
-      body: Row(
-        children: [
-          // Sidebar
-          Container(
-            width: 280,
-            decoration: BoxDecoration(
-              gradient: gradient,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(2, 0),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                children: [
-                   Container(
-                    margin: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        width: 1.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.asset(
-                        'packages/management_org/assets/Vidyarambh.png',
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.high,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            height: 120,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.school,
-                              size: 56,
-                              color: Color(0xFF667EEA),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      children: [
-                        _NavItem(
-                          icon: '📊',
-                          title: 'Overview',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/dashboard'),
-                        ),
-                        _NavItem(
-                          icon: '👨‍🏫',
-                          title: 'Teachers',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/teachers'),
-                        ),
-                        _NavItem(
-                          icon: '👥',
-                          title: 'Students',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/students'),
-                        ),
-                        _NavItem(
-                          icon: '🚌',
-                          title: 'Buses',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/buses'),
-                        ),
-                        _NavItem(
-                          icon: '🎯',
-                          title: 'Activities',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/activities'),
-                        ),
-                        _NavItem(
-                          icon: '📅',
-                          title: 'Events',
-                          isActive: true, // Active for Events
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/events'),
-                        ),
-                        _NavItem(
-                          icon: '📆',
-                          title: 'Calendar',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/calendar'),
-                        ),
-                        _NavItem(
-                          icon: '🔔',
-                          title: 'Notifications',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/notifications'),
-                        ),
-                         _NavItem(
-                          icon: '🛣️',
-                          title: 'Bus Routes',
-                          onTap: () => navigateToRoute(context, '/bus-routes'),
-                        ),
-                      ],
-                    ),
+    final mainContent = Container(
+      color: const Color(0xFFF5F6FA),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.95),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.1),
+                    blurRadius: 40,
+                    offset: const Offset(0, 20),
                   ),
                 ],
               ),
-            ),
-          ),
-          // Main Content
-          Expanded(
-            child: Container(
-              color: const Color(0xFFF5F6FA),
-              child: SafeArea(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 820),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.95),
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.1),
-                            blurRadius: 40,
-                            offset: const Offset(0, 20),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildHeader(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!showSidebar) _buildMobileBar(context),
+                  _buildHeader(),
                           Padding(
                             padding: EdgeInsets.all(isCompact ? 20 : 40),
                             child: Form(
                               key: _formKey,
+                              autovalidateMode: AutovalidateMode.onUserInteraction,
                               child: Column(
                                 children: [
                                   if (_showSuccess)
@@ -500,7 +382,14 @@ class _EditEventPageState extends State<EditEventPage> {
                                                   hint: 'Enter event name',
                                                 ),
                                                 textCapitalization: TextCapitalization.words,
-                                                validator: _requiredValidator,
+                                                inputFormatters: [CapitalizeWordsInputFormatter()],
+                                                validator: (value) {
+                                                  if (value == null || value.trim().isEmpty) return 'Event name is required';
+                                                  if (value.trim().length < 3) return 'Name must be at least 3 characters';
+                                                  final fc = validateFirstLetterCapital(value);
+                                                  if (fc != null) return fc;
+                                                  return null;
+                                                },
                                               ),
                                             ),
                                           ),
@@ -584,9 +473,12 @@ class _EditEventPageState extends State<EditEventPage> {
                                                 controller: _locationController,
                                                 decoration: _inputDecoration(hint: 'Enter location'),
                                                 textCapitalization: TextCapitalization.words,
+                                                inputFormatters: [CapitalizeWordsInputFormatter()],
                                                 validator: (value) {
                                                   if (value == null || value.trim().isEmpty) return 'Location is required';
                                                   if (value.trim().length < 3) return 'Location must be at least 3 characters';
+                                                  final fc = validateFirstLetterCapital(value);
+                                                  if (fc != null) return fc;
                                                   return null;
                                                 },
                                               ),
@@ -603,9 +495,12 @@ class _EditEventPageState extends State<EditEventPage> {
                                                 controller: _organizerController,
                                                 decoration: _inputDecoration(hint: 'Enter organizer'),
                                                 textCapitalization: TextCapitalization.words,
+                                                inputFormatters: [CapitalizeWordsInputFormatter()],
                                                 validator: (value) {
                                                   if (value == null || value.trim().isEmpty) return 'Organizer is required';
                                                   if (value.trim().length < 3) return 'Organizer must be at least 3 characters';
+                                                  final fc = validateFirstLetterCapital(value);
+                                                  if (fc != null) return fc;
                                                   return null;
                                                 },
                                               ),
@@ -621,7 +516,11 @@ class _EditEventPageState extends State<EditEventPage> {
                                               child: TextFormField(
                                                 controller: _participantsController,
                                                 keyboardType: TextInputType.number,
-                                                decoration: _inputDecoration(hint: 'e.g., 150'),
+                                                inputFormatters: [
+                                                  FilteringTextInputFormatter.digitsOnly,
+                                                  LengthLimitingTextInputFormatter(2),
+                                                ],
+                                                decoration: _inputDecoration(hint: 'e.g., 99'),
                                                 validator: (value) {
                                                   if (value != null && value.isNotEmpty) {
                                                     final n = int.tryParse(value);
@@ -631,8 +530,8 @@ class _EditEventPageState extends State<EditEventPage> {
                                                     if (n < 0) {
                                                       return 'Cannot be negative';
                                                     }
-                                                    if (n > 10000) {
-                                                      return 'Exceeds maximum (10000)';
+                                                    if (n > 99) {
+                                                      return 'Maximum 99 (2 digits)';
                                                     }
                                                   }
                                                   return null;
@@ -652,6 +551,7 @@ class _EditEventPageState extends State<EditEventPage> {
                                                 maxLines: 4,
                                                 decoration: _inputDecoration(hint: 'Enter event details...'),
                                                 textCapitalization: TextCapitalization.sentences,
+                                                inputFormatters: [CapitalizeFirstLetterFormatter()],
                                                 validator: (value) {
                                                   if (value == null || value.trim().isEmpty) {
                                                     return 'Description is required';
@@ -662,6 +562,8 @@ class _EditEventPageState extends State<EditEventPage> {
                                                   if (value.trim().length > 500) {
                                                     return 'Description is too long (max 500)';
                                                   }
+                                                  final fc = validateFirstLetterCapital(value);
+                                                  if (fc != null) return fc;
                                                   return null;
                                                 },
                                               ),
@@ -713,6 +615,43 @@ class _EditEventPageState extends State<EditEventPage> {
                   ),
                 ),
               ),
+    );
+    return showSidebar
+        ? Scaffold(
+            body: Row(
+              children: [
+                ManagementSidebar(gradient: gradient, activeRoute: '/events'),
+                Expanded(child: mainContent),
+              ],
+            ),
+          )
+        : Scaffold(
+            key: _scaffoldKey,
+            drawer: Drawer(
+              child: SizedBox(
+                width: 280,
+                child: ManagementSidebar(gradient: gradient, activeRoute: '/events'),
+              ),
+            ),
+            body: SizedBox.expand(child: mainContent),
+          );
+  }
+
+  Widget _buildMobileBar(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.menu),
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            tooltip: 'Menu',
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Edit Event',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -745,15 +684,6 @@ class _EditEventPageState extends State<EditEventPage> {
               color: Colors.white,
               fontSize: 28,
               fontWeight: FontWeight.w700,
-            ),
-          ),
-          SizedBox(height: 8),
-          Text(
-            'Update the details below to modify the event',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 16,
             ),
           ),
         ],
@@ -1037,49 +967,4 @@ class EventPreviewData {
     required this.status,
     required this.description,
   });
-}
-
-class _NavItem extends StatelessWidget {
-  final String icon;
-  final String title;
-  final VoidCallback? onTap;
-  final bool isActive;
-
-  const _NavItem({
-    required this.icon,
-    required this.title,
-    this.onTap,
-    this.isActive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: isActive
-            ? Colors.white.withValues(alpha: 0.3)
-            : Colors.white.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        leading: Text(
-          icon,
-          style: const TextStyle(fontSize: 18),
-        ),
-        title: Text(
-          title,
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-            fontSize: 14,
-          ),
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        onTap: onTap,
-      ),
-    );
-  }
 }

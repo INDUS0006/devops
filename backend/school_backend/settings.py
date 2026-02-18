@@ -82,8 +82,8 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': config('SUPABASE_DB_NAME', default='postgres'),
-        'USER': config('SUPABASE_DB_USER', default='postgres.udbhksgcebsrggqpkdcs'),
-        'PASSWORD': config('SUPABASE_DB_PASSWORD', default='Sairam@2026!'),
+        'USER': config('SUPABASE_DB_USER', default='postgres.fpnisjsmkojxbylskpzo'),
+        'PASSWORD': config('SUPABASE_DB_PASSWORD', default='Praneeth@123'),
         'HOST': config('SUPABASE_POOLER_HOST', default='aws-1-ap-southeast-2.pooler.supabase.com'),
         'PORT': config('SUPABASE_DB_PORT', default='5432'),
         'OPTIONS': {

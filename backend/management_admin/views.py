@@ -60,7 +60,7 @@ from main_login.mixins import SchoolFilterMixin
 from main_login.utils import get_user_school_id
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q, Count, Avg, F
+from django.db.models import Q, Count, Avg, F, ExpressionWrapper, FloatField
 
 
 
@@ -788,7 +788,7 @@ class DashboardViewSet(viewsets.ViewSet):
         # Academic performance: subject-wise average from Grade + Exam
         perf_qs = (
             Grade.objects.filter(school_id=school_id, exam__total_marks__gt=0)
-            .annotate(pct=100.0 * F('marks_obtained') / F('exam__total_marks'))
+            .annotate(pct=ExpressionWrapper(100.0 * F('marks_obtained') / F('exam__total_marks'), output_field=FloatField()))
             .values('exam__subject')
             .annotate(score=Avg('pct'))
             .order_by('-score')

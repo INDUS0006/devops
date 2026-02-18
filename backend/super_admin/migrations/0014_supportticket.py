@@ -14,27 +14,32 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.CreateModel(
-            name='SupportTicket',
-            fields=[
-                ('ticket_id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('user_role', models.CharField(default='Management', max_length=100)),
-                ('category', models.CharField(max_length=200)),
-                ('description', models.TextField()),
-                ('attachment', models.ImageField(blank=True, null=True, upload_to='support_attachments/')),
-                ('status', models.CharField(choices=[('new', 'New 🔴'), ('open', 'Open'), ('in_progress', 'In Progress'), ('resolved', 'Resolved')], default='new', max_length=20)),
-                ('priority', models.CharField(choices=[('low', 'Low'), ('medium', 'Medium'), ('high', 'High'), ('urgent', 'Urgent')], default='medium', max_length=20)),
-                ('reply', models.TextField(blank=True, null=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('school', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='support_tickets', to='super_admin.school')),
-                ('user', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='raised_tickets', to=settings.AUTH_USER_MODEL)),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.CreateModel(
+                    name='SupportTicket',
+                    fields=[
+                        ('ticket_id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                        ('user_role', models.CharField(default='Management', max_length=100)),
+                        ('category', models.CharField(max_length=200)),
+                        ('description', models.TextField()),
+                        ('attachment', models.ImageField(blank=True, null=True, upload_to='support_attachments/')),
+                        ('status', models.CharField(choices=[('new', 'New 🔴'), ('open', 'Open'), ('in_progress', 'In Progress'), ('resolved', 'Resolved')], default='new', max_length=20)),
+                        ('priority', models.CharField(choices=[('low', 'Low'), ('medium', 'Medium'), ('high', 'High'), ('urgent', 'Urgent')], default='medium', max_length=20)),
+                        ('reply', models.TextField(blank=True, null=True)),
+                        ('created_at', models.DateTimeField(auto_now_add=True)),
+                        ('updated_at', models.DateTimeField(auto_now=True)),
+                        ('school', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='support_tickets', to='super_admin.school')),
+                        ('user', models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='raised_tickets', to=settings.AUTH_USER_MODEL)),
+                    ],
+                    options={
+                        'verbose_name': 'Support Ticket',
+                        'verbose_name_plural': 'Support Tickets',
+                        'db_table': 'support_tickets',
+                        'ordering': ['-created_at'],
+                    },
+                ),
             ],
-            options={
-                'verbose_name': 'Support Ticket',
-                'verbose_name_plural': 'Support Tickets',
-                'db_table': 'support_tickets',
-                'ordering': ['-created_at'],
-            },
+            database_operations=[],
         ),
     ]

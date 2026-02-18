@@ -5,6 +5,57 @@ from django.db import migrations, models
 import django.db.models.deletion
 
 
+def _add_teacher_columns_if_missing(apps, schema_editor):
+    from django.db import connection
+    with connection.cursor() as cursor:
+        for col, col_def in [
+            ('emergency_contact_relation', 'VARCHAR(50) NULL'),
+            ('experience', 'VARCHAR(50) NULL'),
+            ('salary', 'VARCHAR(50) NULL'),
+        ]:
+            cursor.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_name = 'teachers' AND column_name = %s",
+                [col],
+            )
+            if not cursor.fetchone():
+                cursor.execute(f"ALTER TABLE teachers ADD COLUMN {col} {col_def}")
+
+
+def _noop_reverse(apps, schema_editor):
+    pass
+
+
+def _create_school_activities_if_missing(apps, schema_editor):
+    from django.db import connection
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'school_activities'"
+        )
+        if cursor.fetchone():
+            return
+        cursor.execute("""
+            CREATE TABLE school_activities (
+                id SERIAL PRIMARY KEY,
+                school_name VARCHAR(255) NULL,
+                name VARCHAR(255) NOT NULL,
+                category VARCHAR(50) NOT NULL,
+                instructor VARCHAR(255) NOT NULL,
+                max_participants INTEGER NULL,
+                schedule VARCHAR(255) NOT NULL,
+                location VARCHAR(255) NOT NULL,
+                status VARCHAR(50) NOT NULL DEFAULT 'Active',
+                start_date DATE NULL,
+                end_date DATE NULL,
+                description TEXT NOT NULL,
+                requirements TEXT NOT NULL,
+                notes TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL,
+                school_id VARCHAR(100) NULL
+            )
+        """)
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -17,51 +68,65 @@ class Migration(migrations.Migration):
             name='award',
             options={},
         ),
-        migrations.AddField(
-            model_name='teacher',
-            name='emergency_contact_relation',
-            field=models.CharField(blank=True, help_text='Relation with emergency contact', max_length=50, null=True),
-        ),
-        migrations.AddField(
-            model_name='teacher',
-            name='experience',
-            field=models.CharField(blank=True, help_text='Experience details (e.g. 5 years)', max_length=50, null=True),
-        ),
-        migrations.AddField(
-            model_name='teacher',
-            name='salary',
-            field=models.CharField(blank=True, help_text='Salary details', max_length=50, null=True),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AddField(
+                    model_name='teacher',
+                    name='emergency_contact_relation',
+                    field=models.CharField(blank=True, help_text='Relation with emergency contact', max_length=50, null=True),
+                ),
+                migrations.AddField(
+                    model_name='teacher',
+                    name='experience',
+                    field=models.CharField(blank=True, help_text='Experience details (e.g. 5 years)', max_length=50, null=True),
+                ),
+                migrations.AddField(
+                    model_name='teacher',
+                    name='salary',
+                    field=models.CharField(blank=True, help_text='Salary details', max_length=50, null=True),
+                ),
+            ],
+            database_operations=[
+                migrations.RunPython(_add_teacher_columns_if_missing, _noop_reverse),
+            ],
         ),
         migrations.AlterModelTable(
             name='award',
             table=None,
         ),
-        migrations.CreateModel(
-            name='Activity',
-            fields=[
-                ('id', models.AutoField(primary_key=True, serialize=False)),
-                ('school_name', models.CharField(blank=True, editable=False, help_text='School name (read-only, auto-populated from schools table)', max_length=255, null=True)),
-                ('name', models.CharField(help_text='Activity name', max_length=255)),
-                ('category', models.CharField(choices=[('Sports', 'Sports'), ('Academic', 'Academic'), ('Arts', 'Arts'), ('Games', 'Games'), ('Cultural', 'Cultural'), ('Technical', 'Technical')], help_text='Activity category', max_length=50)),
-                ('instructor', models.CharField(help_text='Instructor name', max_length=255)),
-                ('max_participants', models.IntegerField(blank=True, help_text='Maximum number of participants', null=True, validators=[django.core.validators.MinValueValidator(1)])),
-                ('schedule', models.CharField(help_text='Activity schedule (e.g., Monday, Wednesday 3:00 PM)', max_length=255)),
-                ('location', models.CharField(help_text='Activity location', max_length=255)),
-                ('status', models.CharField(choices=[('Active', 'Active'), ('Inactive', 'Inactive'), ('Suspended', 'Suspended'), ('Completed', 'Completed')], default='Active', help_text='Activity status', max_length=50)),
-                ('start_date', models.DateField(blank=True, help_text='Activity start date', null=True)),
-                ('end_date', models.DateField(blank=True, help_text='Activity end date', null=True)),
-                ('description', models.TextField(help_text='Detailed activity description')),
-                ('requirements', models.TextField(blank=True, help_text='Requirements or prerequisites')),
-                ('notes', models.TextField(blank=True, help_text='Additional notes or comments')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('school', models.ForeignKey(db_column='school_id', on_delete=django.db.models.deletion.CASCADE, related_name='school_activities', to='super_admin.school')),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.CreateModel(
+                    name='Activity',
+                    fields=[
+                        ('id', models.AutoField(primary_key=True, serialize=False)),
+                        ('school_name', models.CharField(blank=True, editable=False, help_text='School name (read-only, auto-populated from schools table)', max_length=255, null=True)),
+                        ('name', models.CharField(help_text='Activity name', max_length=255)),
+                        ('category', models.CharField(choices=[('Sports', 'Sports'), ('Academic', 'Academic'), ('Arts', 'Arts'), ('Games', 'Games'), ('Cultural', 'Cultural'), ('Technical', 'Technical')], help_text='Activity category', max_length=50)),
+                        ('instructor', models.CharField(help_text='Instructor name', max_length=255)),
+                        ('max_participants', models.IntegerField(blank=True, help_text='Maximum number of participants', null=True, validators=[django.core.validators.MinValueValidator(1)])),
+                        ('schedule', models.CharField(help_text='Activity schedule (e.g., Monday, Wednesday 3:00 PM)', max_length=255)),
+                        ('location', models.CharField(help_text='Activity location', max_length=255)),
+                        ('status', models.CharField(choices=[('Active', 'Active'), ('Inactive', 'Inactive'), ('Suspended', 'Suspended'), ('Completed', 'Completed')], default='Active', help_text='Activity status', max_length=50)),
+                        ('start_date', models.DateField(blank=True, help_text='Activity start date', null=True)),
+                        ('end_date', models.DateField(blank=True, help_text='Activity end date', null=True)),
+                        ('description', models.TextField(help_text='Detailed activity description')),
+                        ('requirements', models.TextField(blank=True, help_text='Requirements or prerequisites')),
+                        ('notes', models.TextField(blank=True, help_text='Additional notes or comments')),
+                        ('created_at', models.DateTimeField(auto_now_add=True)),
+                        ('updated_at', models.DateTimeField(auto_now=True)),
+                        ('school', models.ForeignKey(db_column='school_id', on_delete=django.db.models.deletion.CASCADE, related_name='school_activities', to='super_admin.school')),
+                    ],
+                    options={
+                        'verbose_name': 'School Activity',
+                        'verbose_name_plural': 'School Activities',
+                        'db_table': 'school_activities',
+                        'ordering': ['-created_at'],
+                    },
+                ),
             ],
-            options={
-                'verbose_name': 'School Activity',
-                'verbose_name_plural': 'School Activities',
-                'db_table': 'school_activities',
-                'ordering': ['-created_at'],
-            },
+            database_operations=[
+                migrations.RunPython(_create_school_activities_if_missing, _noop_reverse),
+            ],
         ),
     ]

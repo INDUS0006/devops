@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:core/utils/capitalization_formatters.dart';
+import 'package:flutter/services.dart';
 import 'widgets/school_profile_header.dart';
+import 'widgets/management_sidebar.dart';
 
 class EditActivityPage extends StatefulWidget {
   final int? activityId;
@@ -15,6 +18,7 @@ class EditActivityPage extends StatefulWidget {
 
 class _EditActivityPageState extends State<EditActivityPage> {
   final _formKey = GlobalKey<FormState>();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   final _nameController = TextEditingController();
   final _instructorController = TextEditingController();
@@ -221,144 +225,22 @@ class _EditActivityPageState extends State<EditActivityPage> {
 
   @override
   Widget build(BuildContext context) {
+    final showSidebar = MediaQuery.sizeOf(context).width >= 1100;
     final gradient = const LinearGradient(
       colors: [Color(0xFF667EEA), Color(0xFF764BA2)],
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
     );
 
-    return Scaffold(
-      body: Row(
-        children: [
-          // Sidebar
-          Container(
-            width: 280,
-            decoration: BoxDecoration(
-              gradient: gradient,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.1),
-                  blurRadius: 20,
-                  offset: const Offset(2, 0),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              child: Column(
-                children: [
-                  Container(
-                    margin: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        width: 1.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.asset(
-                        'packages/management_org/assets/Vidyarambh.png',
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.high,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Container(
-                            height: 120,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(
-                              Icons.school,
-                              size: 56,
-                              color: Color(0xFF667EEA),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      children: [
-                        _NavItem(
-                          icon: '📊',
-                          title: 'Overview',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/dashboard'),
-                        ),
-                        _NavItem(
-                          icon: '👨‍🏫',
-                          title: 'Teachers',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/teachers'),
-                        ),
-                        _NavItem(
-                          icon: '👥',
-                          title: 'Students',
-                          onTap: () => Navigator.pushReplacementNamed(
-                              context, '/students'),
-                        ),
-                        _NavItem(
-                          icon: '🚌',
-                          title: 'Buses',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/buses'),
-                        ),
-                        _NavItem(
-                          icon: '🎯',
-                          title: 'Activities',
-                          isActive: true,
-                        ),
-                        _NavItem(
-                          icon: '📅',
-                          title: 'Events',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/events'),
-                        ),
-                        _NavItem(
-                          icon: '📆',
-                          title: 'Calendar',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/calendar'),
-                        ),
-                        _NavItem(
-                          icon: '🔔',
-                          title: 'Notifications',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/notifications'),
-                        ),
-                        _NavItem(
-                          icon: '🛣️',
-                          title: 'Bus Routes',
-                          onTap: () =>
-                              Navigator.pushReplacementNamed(context, '/bus-routes'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          // Main Content
-          Expanded(
-            child: Container(
-              color: const Color(0xFFF5F6FA),
-              child: SafeArea(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      // Header
-                      Container(
+    final mainContent = Container(
+      color: const Color(0xFFF5F6FA),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              if (!showSidebar) _buildMobileBar(context),
+              // Header
+              Container(
                         margin: const EdgeInsets.all(20),
                         padding: const EdgeInsets.all(20),
                         decoration: BoxDecoration(
@@ -372,41 +254,86 @@ class _EditActivityPageState extends State<EditActivityPage> {
                             ),
                           ],
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'Edit Activity',
-                              style: TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.black87,
-                              ),
-                            ),
-                            Row(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final narrow = constraints.maxWidth < 600;
+                            if (narrow) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text(
+                                    'Edit Activity',
+                                    style: TextStyle(
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.black87,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      SchoolProfileHeader(apiService: ApiService()),
+                                      ElevatedButton.icon(
+                                        onPressed: () {
+                                          if (Navigator.canPop(context)) {
+                                            Navigator.pop(context);
+                                          } else {
+                                            Navigator.pushReplacementNamed(context, '/activities');
+                                          }
+                                        },
+                                        icon: const Icon(Icons.arrow_back),
+                                        label: const Text('Back to Activities'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.grey[700],
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 16, vertical: 12),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              );
+                            }
+                            return Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                SchoolProfileHeader(apiService: ApiService()),
-                                const SizedBox(width: 15),
-                                ElevatedButton.icon(
-                                  onPressed: () {
-                                    if (Navigator.canPop(context)) {
-                                      Navigator.pop(context);
-                                    } else {
-                                      Navigator.pushReplacementNamed(context, '/activities');
-                                    }
-                                  },
-                                  icon: const Icon(Icons.arrow_back),
-                                  label: const Text('Back to Activities'),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.grey[700],
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 12),
+                                const Text(
+                                  'Edit Activity',
+                                  style: TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.black87,
                                   ),
                                 ),
+                                Row(
+                                  children: [
+                                    SchoolProfileHeader(apiService: ApiService()),
+                                    const SizedBox(width: 15),
+                                    ElevatedButton.icon(
+                                      onPressed: () {
+                                        if (Navigator.canPop(context)) {
+                                          Navigator.pop(context);
+                                        } else {
+                                          Navigator.pushReplacementNamed(context, '/activities');
+                                        }
+                                      },
+                                      icon: const Icon(Icons.arrow_back),
+                                      label: const Text('Back to Activities'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.grey[700],
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 16, vertical: 12),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ],
-                            ),
-                          ],
+                            );
+                          },
                         ),
                       ),
                       // Form Container
@@ -427,6 +354,7 @@ class _EditActivityPageState extends State<EditActivityPage> {
                         constraints: const BoxConstraints(maxWidth: 800),
                         child: Form(
                           key: _formKey,
+                          autovalidateMode: AutovalidateMode.onUserInteraction,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -547,6 +475,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                         filled: true,
                                         fillColor: Colors.white,
                                       ),
+                                      textCapitalization: TextCapitalization.words,
+                                      inputFormatters: [CapitalizeWordsInputFormatter()],
                                       validator: (value) {
                                         if (value == null || value.trim().isEmpty) {
                                           return 'Please enter activity name';
@@ -557,6 +487,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                         if (value.trim().length > 100) {
                                           return 'Name must be less than 100 characters';
                                         }
+                                        final fc = validateFirstLetterCapital(value);
+                                        if (fc != null) return fc;
                                         return null;
                                       },
                                     ),
@@ -625,6 +557,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                         filled: true,
                                         fillColor: Colors.white,
                                       ),
+                                      textCapitalization: TextCapitalization.words,
+                                      inputFormatters: [CapitalizeWordsInputFormatter()],
                                       validator: (value) {
                                         if (value == null || value.trim().isEmpty) {
                                           return 'Please enter instructor name';
@@ -635,6 +569,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                         if (value.trim().length > 50) {
                                           return 'Instructor name must be less than 50 characters';
                                         }
+                                        final fc = validateFirstLetterCapital(value);
+                                        if (fc != null) return fc;
                                         return null;
                                       },
                                     ),
@@ -645,13 +581,18 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                       controller: _participantsController,
                                       decoration: InputDecoration(
                                         labelText: 'Max Participants',
-                                        hintText: 'Enter max participants',
+                                        hintText: 'e.g., 99',
                                         border: OutlineInputBorder(
                                           borderRadius: BorderRadius.circular(10),
                                         ),
                                         filled: true,
                                         fillColor: Colors.white,
                                       ),
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly,
+                                        LengthLimitingTextInputFormatter(2),
+                                      ],
                                       validator: (value) {
                                         if (value != null && value.isNotEmpty) {
                                           final n = int.tryParse(value);
@@ -661,8 +602,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                           if (n <= 0) {
                                             return 'Participants must be greater than 0';
                                           }
-                                          if (n > 1000) {
-                                            return 'Participants cannot exceed 1000';
+                                          if (n > 99) {
+                                            return 'Maximum 99 (2 digits)';
                                           }
                                         }
                                         return null;
@@ -760,6 +701,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                         filled: true,
                                         fillColor: Colors.white,
                                       ),
+                                      textCapitalization: TextCapitalization.words,
+                                      inputFormatters: [CapitalizeWordsInputFormatter()],
                                       validator: (value) {
                                         if (value == null || value.trim().isEmpty) {
                                           return 'Please enter location';
@@ -770,6 +713,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                         if (value.trim().length > 100) {
                                           return 'Location must be less than 100 characters';
                                         }
+                                        final fc = validateFirstLetterCapital(value);
+                                        if (fc != null) return fc;
                                         return null;
                                       },
                                     ),
@@ -789,6 +734,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                   fillColor: Colors.white,
                                 ),
                                 maxLines: 3,
+                                textCapitalization: TextCapitalization.sentences,
+                                inputFormatters: [CapitalizeFirstLetterFormatter()],
                                  validator: (value) {
                                    if (value == null || value.trim().isEmpty) {
                                      return 'Please enter description';
@@ -799,6 +746,8 @@ class _EditActivityPageState extends State<EditActivityPage> {
                                    if (value.trim().length > 500) {
                                      return 'Description must be less than 500 characters';
                                    }
+                                   final fc = validateFirstLetterCapital(value);
+                                   if (fc != null) return fc;
                                    return null;
                                  },
                               ),
@@ -884,54 +833,46 @@ class _EditActivityPageState extends State<EditActivityPage> {
                   ),
                 ),
               ),
+    );
+    return showSidebar
+        ? Scaffold(
+            body: Row(
+              children: [
+                ManagementSidebar(gradient: gradient, activeRoute: '/activities'),
+                Expanded(child: mainContent),
+              ],
+            ),
+          )
+        : Scaffold(
+            key: _scaffoldKey,
+            drawer: Drawer(
+              child: SizedBox(
+                width: 280,
+                child: ManagementSidebar(gradient: gradient, activeRoute: '/activities'),
+              ),
+            ),
+            body: SizedBox.expand(child: mainContent),
+          );
+  }
+
+  Widget _buildMobileBar(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.menu),
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            tooltip: 'Menu',
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Edit Activity',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  final String icon;
-  final String title;
-  final VoidCallback? onTap;
-  final bool isActive;
-
-  const _NavItem({
-    required this.icon,
-    required this.title,
-    this.onTap,
-    this.isActive = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: isActive
-            ? Colors.white.withValues(alpha: 0.3)
-            : Colors.white.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListTile(
-        leading: Text(
-          icon,
-          style: const TextStyle(fontSize: 18),
-        ),
-        title: Text(
-          title,
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-            fontSize: 14,
-          ),
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-        onTap: onTap,
       ),
     );
   }

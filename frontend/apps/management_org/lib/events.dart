@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
+import 'package:main_login/main.dart' as main_login;
 import 'main.dart' as app;
 import 'dashboard.dart';
 import 'fees.dart';
@@ -610,7 +611,7 @@ class _EventsManagementPageState extends State<EventsManagementPage> {
                           const DynamicCalendarIcon(),
                           const SizedBox(width: 15),
                           Text(
-                            'Events Management',
+                            'Events',
                             style: TextStyle(
                               fontSize: isMobile ? 22 : 28,
                               fontWeight: FontWeight.w700,
@@ -619,11 +620,6 @@ class _EventsManagementPageState extends State<EventsManagementPage> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Manage school events, calendar, and scheduling',
-                        style: TextStyle(color: Color(0xFF666666), fontSize: 16),
-                      ),
                     ],
                   ),
                 ),
@@ -631,6 +627,10 @@ class _EventsManagementPageState extends State<EventsManagementPage> {
                   _buildUserInfo(),
                   const SizedBox(width: 20),
                   _buildBackButton(),
+                ] else ...[
+                  _buildBackButtonCompact(),
+                  const SizedBox(width: 8),
+                  _buildLogoutButtonCompact(),
                 ],
               ],
             ),
@@ -661,26 +661,26 @@ class _EventsManagementPageState extends State<EventsManagementPage> {
                 children: [
                   _StatCard(
                     label: 'Total Events',
-                    value: '',
+                    value: '$_totalEvents',
                     icon: const DynamicCalendarIcon(),
                     color: const Color(0xFF667EEA),
                   ),
                   _StatCard(
                     label: 'Upcoming Events',
-                    value: '',
-                    icon: const Text('🔔', style: TextStyle(fontSize: 40, color: Colors.orange)),
+                    value: '$_upcomingEvents',
+                    icon: const Text('🔔', style: TextStyle(fontSize: 32, color: Colors.orange)),
                     color: Colors.orange,
                   ),
                   _StatCard(
                     label: 'Completed Events',
-                    value: '',
-                    icon: const Text('✅', style: TextStyle(fontSize: 40, color: Colors.green)),
+                    value: '$_completedEvents',
+                    icon: const Text('✅', style: TextStyle(fontSize: 32, color: Colors.green)),
                     color: Colors.green,
                   ),
                   _StatCard(
                     label: 'Event Categories',
-                    value: '',
-                    icon: const Text('🎭', style: TextStyle(fontSize: 40, color: Colors.blue)),
+                    value: '$_eventCategories',
+                    icon: const Text('🎭', style: TextStyle(fontSize: 32, color: Colors.blue)),
                     color: Colors.blue,
                   ),
                 ],
@@ -855,16 +855,20 @@ class _EventsManagementPageState extends State<EventsManagementPage> {
     return SchoolProfileHeader(apiService: ApiService());
   }
 
+  void _goToDashboard() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ApiService().userRole == 'financial'
+            ? FeesManagementPage()
+            : DashboardPage(),
+      ),
+    );
+  }
+
   Widget _buildBackButton() {
     return InkWell(
-      onTap: () => Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ApiService().userRole == 'financial'
-              ? FeesManagementPage()
-              : DashboardPage(),
-        ),
-      ),
+      onTap: _goToDashboard,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -891,6 +895,55 @@ class _EventsManagementPageState extends State<EventsManagementPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildBackButtonCompact() {
+    return IconButton(
+      onPressed: _goToDashboard,
+      icon: const Icon(Icons.arrow_back),
+      tooltip: 'Back to Dashboard',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFF6C757D).withValues(alpha: 0.15),
+      ),
+    );
+  }
+
+  Widget _buildLogoutButtonCompact() {
+    return IconButton(
+      onPressed: () {
+        showDialog(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Logout'),
+            content: const Text('Are you sure you want to logout?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  Navigator.pushAndRemoveUntil(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const main_login.LoginScreen(),
+                    ),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Logout', style: TextStyle(color: Colors.red)),
+              ),
+            ],
+          ),
+        );
+      },
+      icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+      tooltip: 'Logout',
+      style: IconButton.styleFrom(
+        backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
       ),
     );
   }
@@ -1329,19 +1382,32 @@ class _StatCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       elevation: 5,
       shadowColor: Colors.black.withValues(alpha: 0.1),
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            icon,
-            const SizedBox(height: 8),
-            Flexible(
-              child: Text(
+        padding: const EdgeInsets.all(10.0),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              icon,
+              if (value.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 6),
+              Text(
                 label.toUpperCase(),
                 textAlign: TextAlign.center,
                 maxLines: 2,
@@ -1349,12 +1415,12 @@ class _StatCard extends StatelessWidget {
                 style: const TextStyle(
                   color: Color(0xFF666666),
                   fontSize: 11,
-                  letterSpacing: 0.5,
+                  letterSpacing: 0.8,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

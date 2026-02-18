@@ -14,26 +14,31 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RemoveField(
-            model_name='supportticket',
-            name='reply',
-        ),
-        migrations.CreateModel(
-            name='TicketReply',
-            fields=[
-                ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('sender_role', models.CharField(choices=[('Management', 'Management'), ('SuperAdmin', 'SuperAdmin')], max_length=20)),
-                ('message', models.TextField()),
-                ('attachment', models.ImageField(blank=True, null=True, upload_to='support_attachments/')),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('sender', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='ticket_replies', to=settings.AUTH_USER_MODEL)),
-                ('ticket', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='replies', to='super_admin.supportticket')),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.RemoveField(
+                    model_name='supportticket',
+                    name='reply',
+                ),
+                migrations.CreateModel(
+                    name='TicketReply',
+                    fields=[
+                        ('id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                        ('sender_role', models.CharField(choices=[('Management', 'Management'), ('SuperAdmin', 'SuperAdmin')], max_length=20)),
+                        ('message', models.TextField()),
+                        ('attachment', models.ImageField(blank=True, null=True, upload_to='support_attachments/')),
+                        ('created_at', models.DateTimeField(auto_now_add=True)),
+                        ('sender', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='ticket_replies', to=settings.AUTH_USER_MODEL)),
+                        ('ticket', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='replies', to='super_admin.supportticket')),
+                    ],
+                    options={
+                        'verbose_name': 'Ticket Reply',
+                        'verbose_name_plural': 'Ticket Replies',
+                        'db_table': 'support_ticket_replies',
+                        'ordering': ['created_at'],
+                    },
+                ),
             ],
-            options={
-                'verbose_name': 'Ticket Reply',
-                'verbose_name_plural': 'Ticket Replies',
-                'db_table': 'support_ticket_replies',
-                'ordering': ['created_at'],
-            },
+            database_operations=[],
         ),
     ]

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:main_login/main.dart' as main_login;
 import 'package:core/api/api_service.dart';
 import 'package:core/api/endpoints.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -256,50 +257,91 @@ class _RTIActPageState extends State<RTIActPage> {
   }
 
   Widget _buildHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Builder(
+      builder: (context) {
+        final narrow = MediaQuery.sizeOf(context).width < 500;
+        return Row(
           children: [
-            const Text(
-              'RTI Act Documents',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF1E1E2D),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Right to Information Compliance & Proactive Disclosures',
-              style: TextStyle(
-                fontSize: 14,
-                color: Colors.grey[600],
-              ),
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: 12,
-          children: [
-            ElevatedButton.icon(
-              onPressed: () => _handleBackButton(context),
-              icon: const Icon(Icons.arrow_back),
-              label: const Text('Back to Dashboard'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF5C51FF),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+            Expanded(
+              child: Text(
+                'RTI Act',
+                style: TextStyle(
+                  fontSize: narrow ? 20 : 28,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFF1E1E2D),
                 ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
               ),
             ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (narrow) ...[
+                  IconButton(
+                    onPressed: () => _handleBackButton(context),
+                    icon: const Icon(Icons.arrow_back),
+                    tooltip: 'Back to Dashboard',
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFF5C51FF).withValues(alpha: 0.15),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: () {
+                      showDialog(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: const Text('Logout'),
+                          content: const Text('Are you sure you want to logout?'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Cancel'),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(context);
+                                Navigator.pushAndRemoveUntil(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => const main_login.LoginScreen(),
+                                  ),
+                                  (route) => false,
+                                );
+                              },
+                              child: const Text('Logout', style: TextStyle(color: Colors.red)),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+                    tooltip: 'Logout',
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
+                    ),
+                  ),
+                ] else
+                  ElevatedButton.icon(
+                    onPressed: () => _handleBackButton(context),
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('Back to Dashboard'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF5C51FF),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -742,6 +784,7 @@ class _RTIDocumentDialogState extends State<RTIDocumentDialog> {
         child: SingleChildScrollView(
           child: Form(
             key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

@@ -14,36 +14,41 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AlterField(
-            model_name='chatmessage',
-            name='recipient',
-            field=models.ForeignKey(blank=True, help_text='User who receives the message (null for group messages)', null=True, on_delete=django.db.models.deletion.CASCADE, related_name='received_chat_messages', to=settings.AUTH_USER_MODEL),
-        ),
-        migrations.CreateModel(
-            name='ChatGroup',
-            fields=[
-                ('group_id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ('name', models.CharField(max_length=255)),
-                ('description', models.TextField(blank=True, null=True)),
-                ('school_id', models.CharField(blank=True, db_index=True, max_length=100, null=True)),
-                ('school_name', models.CharField(blank=True, max_length=255, null=True)),
-                ('class_name', models.CharField(blank=True, max_length=50, null=True)),
-                ('grade', models.CharField(blank=True, max_length=50, null=True)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
-                ('created_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='created_groups', to=settings.AUTH_USER_MODEL)),
-                ('members', models.ManyToManyField(related_name='chat_groups', to=settings.AUTH_USER_MODEL)),
+        migrations.SeparateDatabaseAndState(
+            state_operations=[
+                migrations.AlterField(
+                    model_name='chatmessage',
+                    name='recipient',
+                    field=models.ForeignKey(blank=True, help_text='User who receives the message (null for group messages)', null=True, on_delete=django.db.models.deletion.CASCADE, related_name='received_chat_messages', to=settings.AUTH_USER_MODEL),
+                ),
+                migrations.CreateModel(
+                    name='ChatGroup',
+                    fields=[
+                        ('group_id', models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                        ('name', models.CharField(max_length=255)),
+                        ('description', models.TextField(blank=True, null=True)),
+                        ('school_id', models.CharField(blank=True, db_index=True, max_length=100, null=True)),
+                        ('school_name', models.CharField(blank=True, max_length=255, null=True)),
+                        ('class_name', models.CharField(blank=True, max_length=50, null=True)),
+                        ('grade', models.CharField(blank=True, max_length=50, null=True)),
+                        ('created_at', models.DateTimeField(auto_now_add=True)),
+                        ('updated_at', models.DateTimeField(auto_now=True)),
+                        ('created_by', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='created_groups', to=settings.AUTH_USER_MODEL)),
+                        ('members', models.ManyToManyField(related_name='chat_groups', to=settings.AUTH_USER_MODEL)),
+                    ],
+                    options={
+                        'verbose_name': 'Chat Group',
+                        'verbose_name_plural': 'Chat Groups',
+                        'db_table': 'chat_groups',
+                        'ordering': ['-created_at'],
+                    },
+                ),
+                migrations.AddField(
+                    model_name='chatmessage',
+                    name='group',
+                    field=models.ForeignKey(blank=True, help_text='Group that receives the message (null for 1-to-1 messages)', null=True, on_delete=django.db.models.deletion.CASCADE, related_name='messages', to='student_parent.chatgroup'),
+                ),
             ],
-            options={
-                'verbose_name': 'Chat Group',
-                'verbose_name_plural': 'Chat Groups',
-                'db_table': 'chat_groups',
-                'ordering': ['-created_at'],
-            },
-        ),
-        migrations.AddField(
-            model_name='chatmessage',
-            name='group',
-            field=models.ForeignKey(blank=True, help_text='Group that receives the message (null for 1-to-1 messages)', null=True, on_delete=django.db.models.deletion.CASCADE, related_name='messages', to='student_parent.chatgroup'),
+            database_operations=[],
         ),
     ]

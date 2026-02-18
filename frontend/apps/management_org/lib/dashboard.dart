@@ -547,10 +547,42 @@ class _Header extends StatelessWidget {
     required this.onLogout,
   });
 
+  void _showLogoutDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Logout'),
+        content: const Text('Are you sure you want to logout?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const main_login.LoginScreen(),
+                ),
+                (route) => false,
+              );
+            },
+            child: const Text('Logout', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < 500;
+
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.95),
         borderRadius: BorderRadius.circular(15),
@@ -563,66 +595,53 @@ class _Header extends StatelessWidget {
         ],
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              if (showMenuButton)
-                IconButton(
-                  onPressed: onMenuTap,
-                  icon: const Icon(Icons.menu, color: Colors.black87),
-                ),
-              const Text(
-                'Management Dashboard',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black87,
-                ),
+          if (showMenuButton)
+            IconButton(
+              onPressed: onMenuTap,
+              icon: const Icon(Icons.menu, color: Colors.black87),
+            ),
+          Expanded(
+            child: Text(
+              'Dashboard',
+              style: TextStyle(
+                fontSize: narrow ? 20 : 28,
+                fontWeight: FontWeight.w600,
+                color: Colors.black87,
               ),
-            ],
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
           ),
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              SchoolProfileHeader(apiService: ApiService()),
-              const SizedBox(width: 15),
-              ElevatedButton.icon(
-                onPressed: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: const Text('Logout'),
-                      content: const Text('Are you sure you want to logout?'),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Cancel'),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            Navigator.pop(context);
-                            // Navigate to main login page
-                            Navigator.pushAndRemoveUntil(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => const main_login.LoginScreen(),
-                              ),
-                              (route) => false,
-                            );
-                          },
-                          child: const Text('Logout', style: TextStyle(color: Colors.red)),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.logout),
-                label: const Text('Logout'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFF6B6B),
-                  foregroundColor: Colors.white,
+              if (narrow)
+                SchoolProfileHeader(apiService: ApiService(), compact: true)
+              else
+                SchoolProfileHeader(apiService: ApiService()),
+              if (narrow) const SizedBox(width: 4),
+              if (narrow)
+                IconButton(
+                  onPressed: () => _showLogoutDialog(context),
+                  icon: const Icon(Icons.logout, color: Color(0xFFFF6B6B)),
+                  tooltip: 'Logout',
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF6B6B).withValues(alpha: 0.15),
+                  ),
+                )
+              else ...[
+                const SizedBox(width: 15),
+                ElevatedButton.icon(
+                  onPressed: () => _showLogoutDialog(context),
+                  icon: const Icon(Icons.logout),
+                  label: const Text('Logout'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF6B6B),
+                    foregroundColor: Colors.white,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ],
@@ -723,16 +742,16 @@ class _StatsGridState extends State<_StatsGrid> {
     // Stat card counts removed - no numbers shown
     final stats = [
       {'icon': '🎓', 'number': '', 'label': 'Admissions', 'description': 'Click to manage new admissions', 'color': const Color(0xFFFF6347), 'route': 'admissions'},
-      {'icon': '👨‍🏫', 'number': '', 'label': 'Total Teachers', 'description': 'Click to manage teachers', 'color': const Color(0xFF667EEA), 'route': 'teachers'},
-      {'icon': '👥', 'number': '', 'label': 'Total Students', 'description': 'Click to manage students', 'color': const Color(0xFF764BA2), 'route': 'students'},
-      {'icon': '🚌', 'number': '', 'label': 'Total Buses', 'description': 'Click to manage bus routes', 'color': const Color(0xFF4FACFE), 'route': 'buses'},
-      {'icon': '📝', 'number': '', 'label': 'Examination Section', 'description': 'Click to manage exams', 'color': const Color(0xFFFF6B35), 'route': 'examinations'},
+      {'icon': '👨‍🏫', 'number': '', 'label': 'Teachers', 'description': 'Click to manage teachers', 'color': const Color(0xFF667EEA), 'route': 'teachers'},
+      {'icon': '👥', 'number': '', 'label': 'Students', 'description': 'Click to manage students', 'color': const Color(0xFF764BA2), 'route': 'students'},
+      {'icon': '🚌', 'number': '', 'label': 'Buses', 'description': 'Click to manage bus routes', 'color': const Color(0xFF4FACFE), 'route': 'buses'},
+      {'icon': '📝', 'number': '', 'label': 'Examinations', 'description': 'Click to manage exams', 'color': const Color(0xFFFF6B35), 'route': 'examinations'},
       {'icon': '💼', 'number': '', 'label': 'Financial Staff', 'description': 'Click to view profiles', 'color': const Color(0xFF607D8B), 'route': 'financial-profiles'},
       {'icon': '💰', 'number': '', 'label': 'Fees', 'description': 'Click to manage fee structure', 'color': const Color(0xFF28A745), 'route': 'fees'},
       {'icon': '🔔', 'number': '', 'label': 'Notifications', 'description': 'Important updates', 'color': const Color(0xFFFED6E3), 'route': 'notifications'},
       {'icon': '🎯', 'number': '', 'label': 'Activities', 'description': 'Click to manage activities', 'color': const Color(0xFFA8EDEA), 'route': 'activities'},
       {'icon': '📅', 'number': '', 'label': 'Events', 'description': 'Click to manage events', 'color': const Color(0xFFFA709A), 'route': 'events'},
-      {'icon': '📊', 'number': '', 'label': 'Calendar Events', 'description': 'Upcoming activities', 'color': const Color(0xFF43E97B), 'route': 'calendar'},
+      {'icon': '📊', 'number': '', 'label': 'Calendar', 'description': 'Upcoming activities', 'color': const Color(0xFF43E97B), 'route': 'calendar'},
       {'icon': '🏆', 'number': '', 'label': 'Awards', 'description': 'Click to manage awards', 'color': const Color(0xFFFFD700), 'route': 'awards'},
       {'icon': '📸', 'number': '', 'label': 'Photo Gallery', 'description': 'Click to manage photos', 'color': const Color(0xFFFF69B4), 'route': 'gallery'},
       {'icon': '📚', 'number': '', 'label': 'Curriculum', 'description': 'Manage syllabus & logs', 'color': const Color(0xFF20B2AA), 'route': 'curriculum'},
@@ -922,7 +941,7 @@ class _StatCardState extends State<_StatCard> {
                     Text(
                       widget.label,
                       style: const TextStyle(
-                        color: Colors.grey,
+                        color: Colors.black,
                         fontSize: 13,
                         letterSpacing: 0.5,
                       ),
