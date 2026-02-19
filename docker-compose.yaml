@@ -1,0 +1,43 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    restart: always
+    environment:
+      - DJANGO_SETTINGS_MODULE=school_backend.settings
+      # Add other environment variables if needed, or use env_file
+    expose:
+      - "8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: always
+    expose:
+      - "80"
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./certs:/etc/nginx/certs:ro
+    restart: always
+    depends_on:
+      - backend
+      - frontend
+
+  duckdns:
+    image: lscr.io/linuxserver/duckdns:latest
+    container_name: duckdns
+    environment:
+      - PUID=1000 # optional
+      - PGID=1000 # optional
+      - TZ=Asia/Kolkata
+      - SUBDOMAINS=vidhyarambh
+      - TOKEN=4b24f9cf-074f-41de-9003-c139e8c04298
+      - LOG_FILE=false # optional
+    restart: unless-stopped

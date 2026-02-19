@@ -17,7 +17,14 @@ SECRET_KEY = config('SECRET_KEY', default='django-insecure-change-this-in-produc
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = ['*', 'vidhyarambh.duckdns.org', '135.235.194.123']
+
+CSRF_TRUSTED_ORIGINS = [
+    'https://vidhyarambh.duckdns.org',
+    'https://135.235.194.123',
+    'http://localhost',
+    'http://127.0.0.1',
+]
 
 # Application definition
 INSTALLED_APPS = [
@@ -169,6 +176,8 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:3001",
     "http://127.0.0.1:8000",
     "http://127.0.0.1:8001",
+    "https://vidhyarambh.duckdns.org",
+    "https://135.235.194.123",
 ]
 
 # For development, allow all localhost ports (Flutter web uses random ports)
